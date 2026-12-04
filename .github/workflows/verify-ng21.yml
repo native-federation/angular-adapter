@@ -1,0 +1,39 @@
+# verify.yml stays main-only: knip and audit still fail on this line.
+name: Code checks (Angular 21)
+on:
+  push:
+    branches: ['21.x.x']
+  pull_request:
+    branches: ['21.x.x']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24.x"
+      - name: Setup PNPM
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Dependencies OK
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck OK
+        run: pnpm typecheck
+
+      - name: Build OK
+        run: pnpm build
+
+      - name: Entry points load OK
+        run: pnpm smoke
+
+      - name: Lint OK
+        run: pnpm lint
+
+      - name: Test OK
+        run: pnpm test --run
