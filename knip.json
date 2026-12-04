@@ -9,7 +9,7 @@
     "src/builders/*/builder.ts",
     "src/schematics/*/schematic.ts",
     "src/generators/*/generator.ts",
-    "src/tools/ssr/dev-host-instances-entry.ts"
+    "src/tools/dev-host-instances-entry.ts"
   ],
   "project": ["src/**/*.ts"]
 }

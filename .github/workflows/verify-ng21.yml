@@ -1,4 +1,4 @@
-# verify.yml stays main-only: knip and audit still fail on this line.
+# verify.yml stays main-only: audit still fails on this line.
 name: Code checks (Angular 21)
 on:
   push:
@@ -34,6 +34,9 @@ jobs:
 
       - name: Lint OK
         run: pnpm lint
+
+      - name: Knip OK
+        run: pnpm knip
 
       - name: Test OK
         run: pnpm test --run
