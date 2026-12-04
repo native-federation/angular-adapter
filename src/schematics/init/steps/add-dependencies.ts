@@ -1,5 +1,6 @@
 import { SchematicsException, type SchematicContext, type Tree } from '@angular-devkit/schematics';
-import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks';
+// Devkit 21 has no exports map, so Node ESM needs the file, not the directory (#217).
+import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks/index.js';
 
 type DependencyType = 'dependencies' | 'devDependencies';
 type PackageJson = Partial<Record<DependencyType, Record<string, string>>>;
