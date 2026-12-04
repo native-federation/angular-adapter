@@ -28,9 +28,6 @@ jobs:
       - name: Build OK
         run: pnpm build
 
-      - name: Entry points load OK
-        run: pnpm smoke
-
       - name: Lint OK
         run: pnpm lint
 

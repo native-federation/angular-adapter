@@ -3,12 +3,26 @@ import { SchematicsException, type SchematicContext, type Tree } from '@angular-
 import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks/index.js';
 
 type DependencyType = 'dependencies' | 'devDependencies';
-type PackageJson = Partial<Record<DependencyType, Record<string, string>>>;
+export type PackageJson = Partial<Record<DependencyType, Record<string, string>>>;
 
 export type DependencyOptions = {
   ssr: boolean;
   webcomponent: boolean;
 };
+
+// The builder imports build-angular's dev-server options, and @angular/build doesn't depend on it.
+// It's a peer, which Yarn doesn't install on its own.
+export function addBuildAngular(packageJson: PackageJson): boolean {
+  const name = '@angular-devkit/build-angular';
+  if (packageJson.dependencies?.[name] || packageJson.devDependencies?.[name]) {
+    return false;
+  }
+  (packageJson.devDependencies ??= {})[name] =
+    packageJson.dependencies?.['@angular/build'] ??
+    packageJson.devDependencies?.['@angular/build'] ??
+    '~21.2.0';
+  return true;
+}
 
 export function addDependencies(
   tree: Tree,
@@ -29,15 +43,7 @@ export function addDependencies(
     }
   }
 
-  // Angular 21's application builder still reaches into @angular-devkit/build-angular,
-  // which @angular/build does not pull in on its own.
-  addDependency(
-    'devDependencies',
-    '@angular-devkit/build-angular',
-    packageJson.dependencies?.['@angular/build'] ??
-      packageJson.devDependencies?.['@angular/build'] ??
-      'latest'
-  );
+  addBuildAngular(packageJson);
 
   addDependency('dependencies', 'es-module-shims', '^2.8.0');
 
