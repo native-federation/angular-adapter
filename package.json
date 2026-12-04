@@ -10,8 +10,9 @@
     "url": "http://www.angulararchitects.io"
   },
   "peerDependencies": {
-    "@angular/build": ">=21.2.0",
-    "@angular/localize": ">=21.2.0"
+    "@angular/build": "~21.2.0",
+    "@angular-devkit/build-angular": "~21.2.0",
+    "@angular/localize": "~21.2.0"
   },
   "peerDependenciesMeta": {
     "@angular/localize": {
@@ -22,10 +23,8 @@
     "@softarc/native-federation": "~4.11.0",
     "@softarc/native-federation-orchestrator": "^4.10.0",
     "@angular-devkit/architect": "^0.2102.0",
-    "@angular-devkit/build-angular": "^21.2.0",
-    "@angular-devkit/core": "^21.2.0",
-    "@angular-devkit/schematics": "^21.2.0",
-    "@angular/build": "^21.2.0",
+    "@angular-devkit/core": "~21.2.0",
+    "@angular-devkit/schematics": "~21.2.0",
     "@chialab/esbuild-plugin-commonjs": "^0.19.0",
     "jsonc-parser": "^3.3.1",
     "mrmime": "^2.0.1",
@@ -87,7 +86,8 @@
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "knip": "knip --no-config-hints",
-    "test": "vitest"
+    "test": "vitest",
+    "smoke": "node scripts/smoke-entry-points.mjs dist"
   },
   "devDependencies": {
     "@angular/build": "^21.2.0",
