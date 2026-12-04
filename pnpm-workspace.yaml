@@ -31,3 +31,10 @@ overrides:
   'launch-editor@2': '^2.14.2'
   'source-map-js@1': '^1.2.2'
   'zod@4': '^4.6.6'
+  'cross-spawn@7': '^7.1.0'
+  'ws@8': '^8.23.0'
+  'http-proxy-middleware@2': '^2.0.12'
+  'http-proxy-middleware@3': '^3.0.11'
+  'webpack-dev-middleware@7': '^7.4.6'
+  # No fixed 0.7 release; only sockjs (webpack-dev-server) uses it, with a >=0.5.1 range
+  'websocket-driver@0': '^0.8.2'

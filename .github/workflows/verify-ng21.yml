@@ -1,4 +1,3 @@
-# verify.yml stays main-only: audit still fails on this line.
 name: Code checks (Angular 21)
 on:
   push:
@@ -40,3 +39,8 @@ jobs:
 
       - name: Test OK
         run: pnpm test --run
+
+      - name: Audit OK
+        run: pnpm audit --audit-level high
+        env:
+          CI: true
