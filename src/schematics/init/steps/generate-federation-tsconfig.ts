@@ -12,7 +12,7 @@ export function federationTsConfigPath(projectRoot: string): string {
   return toPosix(path.join(projectRoot, 'tsconfig.federation.json'));
 }
 
-export interface FederationTsConfigOptions {
+interface FederationTsConfigOptions {
   projectRoot: string;
   projectSourceRoot: string;
   /** Workspace-relative path of the tsconfig to extend, usually the app's. */
@@ -21,7 +21,7 @@ export interface FederationTsConfigOptions {
 
 // No `files`: each build context supplies its own (utils/write-context-tsconfig.ts).
 // Extends the app tsconfig for its paths, which esbuild's module resolution also needs.
-export function writeFederationTsConfig(tree: Tree, options: FederationTsConfigOptions): string {
+function writeFederationTsConfig(tree: Tree, options: FederationTsConfigOptions): string {
   const { projectRoot, projectSourceRoot, appTsConfig } = options;
 
   const federationTsConfig = federationTsConfigPath(projectRoot);

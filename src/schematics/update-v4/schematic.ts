@@ -1,7 +1,10 @@
-import type { Rule, Tree } from '@angular-devkit/schematics';
+import type { Rule, SchematicContext, Tree } from '@angular-devkit/schematics';
+// Devkit 21 has no exports map, so Node ESM needs the file, not the directory (#217).
+import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks/index.js';
 import type { UpdateV4Schema } from './schema.js';
 
 import { getWorkspaceFileName } from '../init/schematic.js';
+import { addBuildAngular, type PackageJson } from '../init/steps/add-dependencies.js';
 
 import * as path from 'path';
 
@@ -11,14 +14,29 @@ const V3_BUILDER = `${V3_PACKAGE}:build`;
 const V4_BUILDER = `${V4_PACKAGE}:build`;
 
 export default function updateV4(options: UpdateV4Schema): Rule {
-  return async function (tree: Tree) {
+  return async function (tree: Tree, context: SchematicContext) {
     const workspaceFileName = getWorkspaceFileName(tree);
     const workspace = JSON.parse(tree.read(workspaceFileName)?.toString('utf8') ?? '{}');
 
     updateBuilderReferences(tree, workspace, workspaceFileName);
     migrateFederationConfigs(tree, workspace, options);
     migrateMainTs(tree, workspace, options);
+    ensureBuildAngular(tree, context);
   };
+}
+
+function ensureBuildAngular(tree: Tree, context: SchematicContext): void {
+  if (!tree.exists('package.json')) {
+    return;
+  }
+  const raw = tree.readText('package.json');
+  const packageJson = JSON.parse(raw) as PackageJson;
+  if (addBuildAngular(packageJson)) {
+    const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? 2;
+    const eol = raw.endsWith('\n') ? '\n' : '';
+    tree.overwrite('package.json', JSON.stringify(packageJson, null, indent) + eol);
+    context.addTask(new NodePackageInstallTask());
+  }
 }
 
 /**
