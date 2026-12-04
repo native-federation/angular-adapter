@@ -17,10 +17,11 @@ export function addBuildAngular(packageJson: PackageJson): boolean {
   if (packageJson.dependencies?.[name] || packageJson.devDependencies?.[name]) {
     return false;
   }
+  const buildRange =
+    packageJson.dependencies?.['@angular/build'] ?? packageJson.devDependencies?.['@angular/build'];
+  // Protocols like catalog: or workspace:* only resolve for the package that declares them.
   (packageJson.devDependencies ??= {})[name] =
-    packageJson.dependencies?.['@angular/build'] ??
-    packageJson.devDependencies?.['@angular/build'] ??
-    '~21.2.0';
+    buildRange && /^[\^~]?\d/.test(buildRange) ? buildRange : '~21.2.0';
   return true;
 }
 

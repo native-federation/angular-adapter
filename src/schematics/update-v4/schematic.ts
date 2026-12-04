@@ -29,9 +29,12 @@ function ensureBuildAngular(tree: Tree, context: SchematicContext): void {
   if (!tree.exists('package.json')) {
     return;
   }
-  const packageJson = tree.readJson('package.json') as PackageJson;
+  const raw = tree.readText('package.json');
+  const packageJson = JSON.parse(raw) as PackageJson;
   if (addBuildAngular(packageJson)) {
-    tree.overwrite('package.json', JSON.stringify(packageJson, null, 2));
+    const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? 2;
+    const eol = raw.endsWith('\n') ? '\n' : '';
+    tree.overwrite('package.json', JSON.stringify(packageJson, null, indent) + eol);
     context.addTask(new NodePackageInstallTask());
   }
 }

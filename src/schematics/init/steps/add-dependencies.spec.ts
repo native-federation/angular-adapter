@@ -90,6 +90,18 @@ describe('addBuildAngular', () => {
     expect(pkg.devDependencies).toEqual({ '@angular-devkit/build-angular': '~21.2.0' });
   });
 
+  // A pnpm catalog: or workspace: protocol only resolves for the package that declares it.
+  it.each(['catalog:', 'workspace:*', 'npm:@angular/build@21.2.3'])(
+    'falls back to the 21.2 line when @angular/build is %s',
+    range => {
+      const pkg = { devDependencies: { '@angular/build': range } };
+
+      addBuildAngular(pkg);
+
+      expect(pkg.devDependencies).toHaveProperty('@angular-devkit/build-angular', '~21.2.0');
+    }
+  );
+
   it('keeps an existing build-angular, also from dependencies', () => {
     const pkg = { dependencies: { '@angular-devkit/build-angular': '21.2.1' } };
 

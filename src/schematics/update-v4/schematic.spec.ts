@@ -46,6 +46,19 @@ describe('update-v4 schematic', () => {
     expect(addTask).toHaveBeenCalledOnce();
   });
 
+  it("keeps the workspace's indentation and trailing newline in package.json", async () => {
+    tree.create(
+      'package.json',
+      JSON.stringify({ devDependencies: { '@angular/build': '^21.2.5' } }, null, '\t') + '\n'
+    );
+
+    await runSchematic({ addTask: vi.fn() } as never);
+
+    const written = tree.readText('package.json');
+    expect(written).toMatch(/^\t"devDependencies"/m);
+    expect(written.endsWith('}\n')).toBe(true);
+  });
+
   it('leaves package.json alone when build-angular is already there', async () => {
     const original = JSON.stringify({
       devDependencies: { '@angular-devkit/build-angular': '^21.2.5' },
