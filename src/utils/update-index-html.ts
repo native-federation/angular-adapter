@@ -4,7 +4,7 @@ import type { FederationOptions } from '@softarc/native-federation';
 import type { NfBuilderSchema } from '../builders/build/schema.js';
 
 export function updateIndexHtml(fedOptions: FederationOptions, nfOptions: NfBuilderSchema) {
-  const outputPath = path.join(fedOptions.workspaceRoot, fedOptions.outputPath);
+  const outputPath = path.resolve(fedOptions.workspaceRoot, fedOptions.outputPath);
   const indexPathCands = [
     path.join(outputPath, '../server/index.server.html'),
     path.join(outputPath, 'index.html'),
@@ -17,11 +17,6 @@ export function updateIndexHtml(fedOptions: FederationOptions, nfOptions: NfBuil
     return;
   }
 
-  // const mainName = fs.readdirSync(outputPath).find(f => f.startsWith('main') && f.endsWith('.js'));
-  // const polyfillsName = fs
-  //   .readdirSync(outputPath)
-  //   .find(f => f.startsWith('polyfills') && f.endsWith('.js'));
-
   let indexContent = fs.readFileSync(indexPath, 'utf-8');
 
   indexContent = updateScriptTags(indexContent, nfOptions);
@@ -33,6 +28,8 @@ export function updateScriptTags(indexContent: string, nfOptions: NfBuilderSchem
     shimMode: true,
     ...nfOptions.esmsInitOptions,
   };
+
+  const mainScriptType = esmsOptions.shimMode === false ? 'module' : 'module-shim';
 
   const htmlFragment = `<script type="esms-options">${JSON.stringify(esmsOptions)}</script>`;
 
@@ -49,8 +46,8 @@ export function updateScriptTags(indexContent: string, nfOptions: NfBuilderSchem
     /<script\b(?=[^>]*\bsrc="(?:[^"]*\/)?main[.-][^"/]*")[^>]*>/,
     tag =>
       /\btype\s*=/.test(tag)
-        ? tag.replace(/\btype\s*=\s*"[^"]*"/, 'type="module-shim"')
-        : tag.replace(/<script\b/, '<script type="module-shim"')
+        ? tag.replace(/\btype\s*=\s*"[^"]*"/, `type="${mainScriptType}"`)
+        : tag.replace(/<script\b/, `<script type="${mainScriptType}"`)
   );
 
   indexContent = indexContent.replace(/(<body.*?>)/, `$1\n\t\t${htmlFragment}`);

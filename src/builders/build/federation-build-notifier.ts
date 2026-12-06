@@ -28,7 +28,7 @@ const RECONNECT_DELAY_MS = 5000;
  * Manages Server-Sent Events for federation hot reload in local development
  * Only active when running in development mode with dev server
  */
-export class FederationBuildNotifier {
+class FederationBuildNotifier {
   private connections: SSEConnection[] = [];
   private cleanupInterval: NodeJS.Timeout | null = null;
   private isActive = false;

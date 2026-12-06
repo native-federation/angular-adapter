@@ -2,7 +2,7 @@ import { EmptyTree, type Tree } from '@angular-devkit/schematics';
 
 import { readFileSync } from 'node:fs';
 
-import { addDependencies } from './add-dependencies.js';
+import { addBuildAngular, addDependencies } from './add-dependencies.js';
 
 const CONTEXT = { addTask: () => undefined } as never;
 
@@ -70,5 +70,42 @@ describe('addDependencies', () => {
     expect(packageJson(tree).devDependencies['@softarc/native-federation-orchestrator']).toBe(
       adapterPkg.dependencies['@softarc/native-federation-orchestrator']
     );
+  });
+});
+
+describe('addBuildAngular', () => {
+  it('matches the workspace @angular/build range', () => {
+    const pkg = { devDependencies: { '@angular/build': '^21.2.3' } };
+
+    expect(addBuildAngular(pkg)).toBe(true);
+    expect(pkg.devDependencies).toHaveProperty('@angular-devkit/build-angular', '^21.2.3');
+  });
+
+  // 'latest' would resolve to 22.x, which the adapter's ~21.2.0 peer range rejects.
+  it('falls back to the 21.2 line without @angular/build', () => {
+    const pkg: { devDependencies?: Record<string, string> } = {};
+
+    addBuildAngular(pkg);
+
+    expect(pkg.devDependencies).toEqual({ '@angular-devkit/build-angular': '~21.2.0' });
+  });
+
+  // A pnpm catalog: or workspace: protocol only resolves for the package that declares it.
+  it.each(['catalog:', 'workspace:*', 'npm:@angular/build@21.2.3'])(
+    'falls back to the 21.2 line when @angular/build is %s',
+    range => {
+      const pkg = { devDependencies: { '@angular/build': range } };
+
+      addBuildAngular(pkg);
+
+      expect(pkg.devDependencies).toHaveProperty('@angular-devkit/build-angular', '~21.2.0');
+    }
+  );
+
+  it('keeps an existing build-angular, also from dependencies', () => {
+    const pkg = { dependencies: { '@angular-devkit/build-angular': '21.2.1' } };
+
+    expect(addBuildAngular(pkg)).toBe(false);
+    expect(pkg).toEqual({ dependencies: { '@angular-devkit/build-angular': '21.2.1' } });
   });
 });
