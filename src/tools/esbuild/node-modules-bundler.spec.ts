@@ -393,9 +393,10 @@ describe('createNodeModulesEsbuildContext script options', () => {
 
   // Same order as Angular's app build: the optimization-driven ngDevMode wins.
   it("lets the script options override the user's define", async () => {
-    const text = await bundle(true, prodScript, { ngDevMode: 'someLongParameterName' });
+    // A string literal survives minification, so it shows up if the user's value wins.
+    const text = await bundle(true, prodScript, { ngDevMode: '"user-wins"' });
 
+    expect(text).not.toContain('user-wins');
     expect(text).not.toContain('ngDevMode');
-    expect(text).not.toContain('someLongParameterName');
   });
 });
