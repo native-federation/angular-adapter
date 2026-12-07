@@ -81,6 +81,22 @@ describe('createExternalsCacheKey', () => {
     expect(keyOf({ loader: {} })).toBe(baseline);
   });
 
+  // A shared package that branches on a define is compiled differently per value.
+  it('changes with the define option', () => {
+    expect(keyOf({ define: { FEATURE_X: 'true' } })).not.toBe(baseline);
+    expect(keyOf({ define: { FEATURE_X: 'true' } })).not.toBe(
+      keyOf({ define: { FEATURE_X: 'false' } })
+    );
+  });
+
+  it('ignores the order of define entries', () => {
+    expect(keyOf({ define: { A: '1', B: '2' } })).toBe(keyOf({ define: { B: '2', A: '1' } }));
+  });
+
+  it('treats a missing define like an empty one', () => {
+    expect(keyOf({ define: {} })).toBe(baseline);
+  });
+
   // #163: the shared bundles' minification, ngDevMode and resolution follow these.
   it.each([
     ['optimization', { optimize: false }],

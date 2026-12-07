@@ -13,6 +13,7 @@ export interface SharedBundleSettings {
   target: string[];
   sourcemap: boolean | 'external';
   loader?: ApplicationBuilderOptions['loader'];
+  define?: Record<string, string>;
   script: ScriptSettings;
   // Not hashable, so left out of the externals cache key.
   plugins: Plugin[];
@@ -34,6 +35,7 @@ export async function resolveSharedBundleSettings(
     target: transformSupportedBrowsersToTargets(browsers),
     sourcemap: !!sourceMaps.scripts && (sourceMaps.hidden ? 'external' : true),
     loader: builderOptions.loader,
+    define: builderOptions.define,
     script: resolveScriptSettings(builderOptions),
     plugins: Array.isArray(builderOptions.plugins) ? builderOptions.plugins : [],
   };
