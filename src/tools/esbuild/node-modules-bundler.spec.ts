@@ -292,7 +292,11 @@ describe('createNodeModulesEsbuildContext script options', () => {
     conditions: ['es2015', 'es2020', 'module', 'production'],
   };
 
-  async function bundle(dev: boolean, script: ScriptSettings): Promise<string> {
+  async function bundle(
+    dev: boolean,
+    script: ScriptSettings,
+    define?: Record<string, string>
+  ): Promise<string> {
     const { ctx } = await createNodeModulesEsbuildContext(
       {
         context: { workspaceRoot: fixtureDir },
@@ -304,7 +308,7 @@ describe('createNodeModulesEsbuildContext script options', () => {
         hash: false,
         chunks: false,
       } as never,
-      { target: ['es2022'], sourcemap: false, plugins: [], script }
+      { target: ['es2022'], sourcemap: false, plugins: [], script, define }
     );
 
     try {
@@ -335,6 +339,9 @@ describe('createNodeModulesEsbuildContext script options', () => {
         "import { build } from 'cond-pkg';",
         'export function readDevMode(someLongParameterName) {',
         "  return typeof ngDevMode === 'undefined' ? someLongParameterName : ngDevMode;",
+        '}',
+        'export function feature() {',
+        "  return FEATURE_X ? 'feature-on' : 'feature-off';",
         '}',
         'export { build };',
         '',
@@ -374,5 +381,21 @@ describe('createNodeModulesEsbuildContext script options', () => {
     const text = await bundle(false, { ...prodScript, conditions: ['es2015', 'es2020'] });
 
     expect(text).toContain('default-build');
+  });
+
+  // #216: the user's define reaches shared externals too, so flagged code can be tree-shaken.
+  it("applies the user's define", async () => {
+    const text = await bundle(true, prodScript, { FEATURE_X: 'false' });
+
+    expect(text).toContain('feature-off');
+    expect(text).not.toContain('feature-on');
+  });
+
+  // Same order as Angular's app build: the optimization-driven ngDevMode wins.
+  it("lets the script options override the user's define", async () => {
+    const text = await bundle(true, prodScript, { ngDevMode: 'someLongParameterName' });
+
+    expect(text).not.toContain('ngDevMode');
+    expect(text).not.toContain('someLongParameterName');
   });
 });
