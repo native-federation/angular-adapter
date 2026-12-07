@@ -134,6 +134,11 @@
       "type": "boolean",
       "description": "Do not use the real path when resolving modules."
     },
+    "define": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Global identifiers to replace at build time, in exposed modules and shared externals. String values must be put in quotes."
+    },
     "polyfills": {
       "type": "array",
       "items": { "type": "string" },
