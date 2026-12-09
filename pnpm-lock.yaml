@@ -23,7 +23,7 @@ overrides:
   http-proxy-middleware@2: ^2.0.12
   http-proxy-middleware@3: ^3.0.11
   webpack-dev-middleware@7: ^7.4.6
-  websocket-driver@0: ^0.8.2
+  websocket-driver@0: ^0.8.3
 
 importers:
 
@@ -2703,7 +2703,6 @@ packages:
 
   ansi-html-community@0.0.8:
     resolution: {integrity: sha512-1APHAyr3+PCamwNw3bXCPp4HFLONZt/yIH0sZp0/469KWNTEy+qN5jQ3GVX6DMZ1UXAi34yVwtTeaG/HpBuuzw==, tarball: https://registry.npmjs.org/ansi-html-community/-/ansi-html-community-0.0.8.tgz}
-    engines: {'0': node >= 0.8.0}
     hasBin: true
 
   ansi-regex@5.0.1:
@@ -5091,8 +5090,8 @@ packages:
       webpack-cli:
         optional: true
 
-  websocket-driver@0.8.2:
-    resolution: {integrity: sha512-ibgpDbtuNYeh1AAm5iJvtGDMKMFGytmQ5wT7Ti6idUI/qbuITYxkyrHVEYNpl58VBbjvlGz3eNFKStiuZGuLNg==, tarball: https://registry.npmjs.org/websocket-driver/-/websocket-driver-0.8.2.tgz}
+  websocket-driver@0.8.3:
+    resolution: {integrity: sha512-p8+UX0d2H+gKfbaHOhr201sNQ/+vmkCULSGqRJp5pOxzOG8KKGnbuzqDuhoPqnKNC/vgM1c0COdMKSTjasDNpA==, tarball: https://registry.npmjs.org/websocket-driver/-/websocket-driver-0.8.3.tgz}
     engines: {node: '>=0.10.0'}
 
   websocket-extensions@0.3.0:
@@ -8426,7 +8425,7 @@ snapshots:
 
   faye-websocket@0.11.4:
     dependencies:
-      websocket-driver: 0.8.2
+      websocket-driver: 0.8.3
 
   fd-package-json@2.0.0:
     dependencies:
@@ -9895,7 +9894,7 @@ snapshots:
     dependencies:
       faye-websocket: 0.11.4
       uuid: 8.3.2
-      websocket-driver: 0.8.2
+      websocket-driver: 0.8.3
 
   source-map-js@1.2.2: {}
 
@@ -10314,7 +10313,7 @@ snapshots:
       - postcss
       - uglify-js
 
-  websocket-driver@0.8.2:
+  websocket-driver@0.8.3:
     dependencies:
       http-parser-js: 0.5.10
       safe-buffer: 5.2.1
