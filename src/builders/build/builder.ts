@@ -55,7 +55,7 @@ import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import {
   createFederationFreshness,
-  createPendingInvalidations,
+  createPendingRebuild,
   shouldRunWatcherRebuild,
   shouldWakeFederation,
 } from "./watch-decisions.js";
@@ -570,7 +570,7 @@ export async function* runBuilder(
 
   let ngBuildStatus: { success: boolean } = { success: false };
 
-  const invalidatePending = createPendingInvalidations(nfWatcher);
+  const rebuildWithPending = createPendingRebuild(nfWatcher);
 
   // Shared by both rebuild triggers. RebuildQueue serializes calls (aborts + awaits the
   // previous build before starting the next), so the two drivers never run this at once.
@@ -603,7 +603,7 @@ export async function* runBuilder(
         throw new AbortedError("[builder] Before federation build.");
       }
 
-      await invalidatePending((changedFiles) =>
+      await rebuildWithPending((changedFiles) =>
         rebuildForFederation(
           normalized.config,
           normalized.options,

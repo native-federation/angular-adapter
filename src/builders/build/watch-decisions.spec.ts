@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createFederationFreshness,
-  createPendingInvalidations,
+  createPendingRebuild,
   shouldRunWatcherRebuild,
   shouldWakeFederation,
 } from "./watch-decisions.js";
@@ -253,7 +253,7 @@ describe("shouldWakeFederation", () => {
   });
 });
 
-describe("createPendingInvalidations", () => {
+describe("createPendingRebuild", () => {
   // Stands in for core's NfFileWatcher dirty buffer.
   const createBuffer = (...paths: string[]) => {
     const dirty = new Set(paths);
@@ -266,7 +266,7 @@ describe("createPendingInvalidations", () => {
   // buffer before the rebuild (the old behaviour) hands the retry only ["b"].
   it("keeps the paths of an aborted rebuild for the next one", async () => {
     const buffer = createBuffer("a");
-    const invalidate = createPendingInvalidations(buffer);
+    const invalidate = createPendingRebuild(buffer);
     const calls: string[][] = [];
 
     await expect(
@@ -286,7 +286,7 @@ describe("createPendingInvalidations", () => {
 
   it("keeps the paths of a failed rebuild for the next one", async () => {
     const buffer = createBuffer("a");
-    const invalidate = createPendingInvalidations(buffer);
+    const invalidate = createPendingRebuild(buffer);
     const calls: string[][] = [];
 
     await expect(
@@ -305,7 +305,7 @@ describe("createPendingInvalidations", () => {
 
   it("clears pending paths after a successful rebuild", async () => {
     const buffer = createBuffer("a");
-    const invalidate = createPendingInvalidations(buffer);
+    const invalidate = createPendingRebuild(buffer);
     const calls: string[][] = [];
 
     await invalidate(async (paths) => {
@@ -328,7 +328,7 @@ describe("createPendingInvalidations", () => {
   it("passes no paths without a watcher", async () => {
     const calls: string[][] = [];
 
-    await createPendingInvalidations(undefined)(async (paths) => {
+    await createPendingRebuild(undefined)(async (paths) => {
       calls.push(paths);
     });
 
