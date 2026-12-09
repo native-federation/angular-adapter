@@ -1,8 +1,10 @@
 import * as path from "path";
+import { AbortedError } from "@softarc/native-federation/internal";
 import { describe, expect, it } from "vitest";
 
 import {
   createFederationFreshness,
+  createPendingInvalidations,
   shouldRunWatcherRebuild,
   shouldWakeFederation,
 } from "./watch-decisions.js";
@@ -248,5 +250,88 @@ describe("shouldWakeFederation", () => {
         outDir,
       ),
     ).toBe(true);
+  });
+});
+
+describe("createPendingInvalidations", () => {
+  // Stands in for core's NfFileWatcher dirty buffer.
+  const createBuffer = (...paths: string[]) => {
+    const dirty = new Set(paths);
+    return { dirty, get: () => dirty, clear: () => dirty.clear() };
+  };
+
+  // #222: a second save aborts the rebuild after the mapping bundle but before
+  // the exposed bundle; the retry must still invalidate the first save's path,
+  // or the exposed context keeps a stale ts.SourceFile for it. Clearing the
+  // buffer before the rebuild (the old behaviour) hands the retry only ["b"].
+  it("keeps the paths of an aborted rebuild for the next one", async () => {
+    const buffer = createBuffer("a");
+    const invalidate = createPendingInvalidations(buffer);
+    const calls: string[][] = [];
+
+    await expect(
+      invalidate(async (paths) => {
+        calls.push(paths);
+        throw new AbortedError("aborted");
+      }),
+    ).rejects.toBeInstanceOf(AbortedError);
+
+    buffer.dirty.add("b");
+    await invalidate(async (paths) => {
+      calls.push(paths);
+    });
+
+    expect(calls).toEqual([["a"], ["a", "b"]]);
+  });
+
+  it("keeps the paths of a failed rebuild for the next one", async () => {
+    const buffer = createBuffer("a");
+    const invalidate = createPendingInvalidations(buffer);
+    const calls: string[][] = [];
+
+    await expect(
+      invalidate(async () => {
+        throw new Error("compile error");
+      }),
+    ).rejects.toThrow("compile error");
+
+    buffer.dirty.add("b");
+    await invalidate(async (paths) => {
+      calls.push(paths);
+    });
+
+    expect(calls).toEqual([["a", "b"]]);
+  });
+
+  it("clears pending paths after a successful rebuild", async () => {
+    const buffer = createBuffer("a");
+    const invalidate = createPendingInvalidations(buffer);
+    const calls: string[][] = [];
+
+    await invalidate(async (paths) => {
+      calls.push(paths);
+      // A save that lands mid-build belongs to the next rebuild, and must stay
+      // in the buffer the watch loop reads as "changed since the last rebuild".
+      buffer.dirty.add("b");
+    });
+
+    expect([...buffer.dirty]).toEqual(["b"]);
+
+    await invalidate(async (paths) => {
+      calls.push(paths);
+    });
+
+    expect(calls).toEqual([["a"], ["b"]]);
+    expect(buffer.dirty.size).toBe(0);
+  });
+
+  it("passes no paths without a watcher", async () => {
+    const calls: string[][] = [];
+
+    await createPendingInvalidations(undefined)(async (paths) => {
+      calls.push(paths);
+    });
+
+    expect(calls).toEqual([[]]);
   });
 });
