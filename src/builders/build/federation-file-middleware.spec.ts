@@ -23,12 +23,13 @@ function createResponse() {
 function serve(
   url: string,
   removeBaseHref = (req: { url?: string }) => req.url ?? "",
+  ifNoneMatch?: string,
 ) {
   const middleware = createFederationFileMiddleware(outputPath, removeBaseHref);
   const res = createResponse();
   const next = vi.fn();
 
-  middleware({ url }, res, next);
+  middleware({ url, headers: { "if-none-match": ifNoneMatch } }, res, next);
 
   return { res, next };
 }
@@ -69,6 +70,8 @@ describe("createFederationFileMiddleware", () => {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
       "Access-Control-Allow-Headers": "Content-Type",
+      "Cache-Control": "no-cache",
+      ETag: expect.any(String),
     });
     expect(res.end.mock.calls[0][0].toString("utf-8")).toBe(
       "export const a = 'ä';",
@@ -119,5 +122,64 @@ describe("createFederationFileMiddleware", () => {
     const { next } = serve("");
 
     expect(next).toHaveBeenCalled();
+  });
+
+  describe("caching", () => {
+    const etagOf = (res: ReturnType<typeof createResponse>) =>
+      (res.writeHead.mock.calls[0][1] as Record<string, string>).ETag;
+
+    beforeEach(() => {
+      fs.writeFileSync(path.join(outputPath, "remoteEntry.json"), "{}");
+    });
+
+    it("sends no-cache and a weak ETag with a 200", () => {
+      const { res } = serve("/remoteEntry.json");
+
+      expect(res.writeHead).toHaveBeenCalledWith(
+        200,
+        expect.objectContaining({ "Cache-Control": "no-cache" }),
+      );
+      expect(etagOf(res)).toMatch(/^W\/".+"$/);
+    });
+
+    it("answers a matching If-None-Match with an empty 304", () => {
+      const etag = etagOf(serve("/remoteEntry.json").res);
+
+      const { res, next } = serve("/remoteEntry.json", undefined, etag);
+
+      expect(next).not.toHaveBeenCalled();
+      // CORS headers must survive the 304 or cross-origin revalidation fails.
+      expect(res.writeHead).toHaveBeenCalledWith(
+        304,
+        expect.objectContaining({
+          ETag: etag,
+          "Cache-Control": "no-cache",
+          "Access-Control-Allow-Origin": "*",
+        }),
+      );
+      expect(res.end).toHaveBeenCalledWith();
+    });
+
+    it("serves the new body when the file changed since the cached ETag", () => {
+      const staleEtag = etagOf(serve("/remoteEntry.json").res);
+      // Different size and an explicit older mtime, so the ETag changes regardless of
+      // the file system's mtime resolution.
+      const file = path.join(outputPath, "remoteEntry.json");
+      fs.writeFileSync(file, '{"exposes":[]}');
+      fs.utimesSync(file, new Date(1_000_000), new Date(1_000_000));
+
+      const { res } = serve("/remoteEntry.json", undefined, staleEtag);
+
+      expect(etagOf(res)).not.toBe(staleEtag);
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      expect(res.end.mock.calls[0][0].toString("utf-8")).toBe('{"exposes":[]}');
+    });
+
+    it("serves a 200 for a non-matching If-None-Match", () => {
+      const { res } = serve("/remoteEntry.json", undefined, 'W/"other"');
+
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      expect(res.end.mock.calls[0][0].toString("utf-8")).toBe("{}");
+    });
   });
 });

@@ -4,11 +4,12 @@ import * as path from "path";
 
 export interface FederationFileRequest {
   url?: string;
+  headers: { "if-none-match"?: string };
 }
 
 export interface FederationFileResponse {
   writeHead: (status: number, headers: Record<string, string>) => void;
-  end: (body: Buffer) => void;
+  end: (body?: Buffer) => void;
 }
 
 export function createFederationFileMiddleware(
@@ -24,20 +25,32 @@ export function createFederationFileMiddleware(
     const url = new URL(rawUrl || "/", "http://localhost").pathname;
     const fileName = path.join(outputPath, url);
 
-    if (url === "/" || url === "" || !fs.existsSync(fileName)) {
+    const stat = fs.statSync(fileName, { throwIfNoEntry: false });
+
+    if (url === "/" || url === "" || !stat) {
       next();
+      return;
+    }
+
+    const headers = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
+      "Access-Control-Allow-Headers": "Content-Type",
+      // No max-age/immutable: dev file names aren't content-hashed (#223).
+      "Cache-Control": "no-cache",
+      ETag: `W/"${stat.size}-${stat.mtimeMs}"`,
+    };
+
+    if (req.headers["if-none-match"] === headers.ETag) {
+      res.writeHead(304, headers);
+      res.end();
       return;
     }
 
     const mimeType = mrmime.lookup(path.extname(fileName)) || "text/javascript";
     const body = fs.readFileSync(fileName);
 
-    res.writeHead(200, {
-      "Content-Type": mimeType,
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
-      "Access-Control-Allow-Headers": "Content-Type",
-    });
+    res.writeHead(200, { "Content-Type": mimeType, ...headers });
     res.end(body);
   };
 }
