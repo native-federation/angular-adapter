@@ -31,6 +31,7 @@ export function createExternalsCacheKey(
   versions: KeyedVersions = readKeyedVersions()
 ): ExternalsCacheKey {
   const loader = Object.entries(settings.loader ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  const define = Object.entries(settings.define ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
 
   return {
     adapter: versions.adapter,
@@ -41,6 +42,7 @@ export function createExternalsCacheKey(
       sourceMap: settings.sourcemap,
       loader: JSON.stringify(loader),
       script: JSON.stringify(settings.script),
+      define: JSON.stringify(define),
     },
   };
 }

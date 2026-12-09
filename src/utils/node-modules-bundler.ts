@@ -161,6 +161,7 @@ export async function createNodeModulesEsbuildContext(
       ...settings.plugins,
     ],
     define: {
+      ...settings.define,
       ...scriptDefine,
       ngJitMode: "false",
     },

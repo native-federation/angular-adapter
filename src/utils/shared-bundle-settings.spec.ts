@@ -182,4 +182,16 @@ describe('resolveSharedBundleSettings', () => {
 
     expect(resolved.loader).toEqual({ '.svg': 'text' });
   });
+
+  // Merged over the Angular target's define by the builder before it gets here.
+  it('passes the define option through', async () => {
+    writeBrowserslist('Chrome 120\n');
+
+    const resolved = await resolveSharedBundleSettings(
+      { define: { FEATURE_X: 'false' } } as never,
+      contextFor()
+    );
+
+    expect(resolved.define).toEqual({ FEATURE_X: 'false' });
+  });
 });
