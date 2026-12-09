@@ -3,7 +3,6 @@
 import "./setup-builder-env-variables.js";
 
 import * as fs from "fs";
-import * as mrmime from "mrmime";
 import * as path from "path";
 
 import {
@@ -53,6 +52,7 @@ import { federationSourceFiles } from "./../../utils/federation-source-files.js"
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
 import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
+import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
   createFederationFreshness,
   createPendingRebuild,
@@ -368,46 +368,10 @@ export async function* runBuilder(
         ]
       : []),
 
-    (
-      req: { url?: string },
-      res: {
-        writeHead: (status: number, headers: Record<string, string>) => void;
-        end: (body: string) => void;
-      },
-      next: () => void,
-    ) => {
-      const rawUrl = removeBaseHref(req, ngBuilderOptions.baseHref);
-
-      const url = new URL(rawUrl || "/", "http://localhost").pathname;
-
-      const fileName = path.join(
-        normalized.options.workspaceRoot,
-        devServerOutputPath,
-        url,
-      );
-
-      const exists = fs.existsSync(fileName);
-
-      if (url !== "/" && url !== "" && exists) {
-        const lookup = mrmime.lookup;
-        const mimeType = lookup(path.extname(fileName)) || "text/javascript";
-        const rawBody = fs.readFileSync(fileName, "utf-8");
-
-        // TODO: Evaluate need for debug infos
-        // const body = addDebugInformation(url, rawBody);
-        const body = rawBody;
-
-        res.writeHead(200, {
-          "Content-Type": mimeType,
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
-          "Access-Control-Allow-Headers": "Content-Type",
-        });
-        res.end(body);
-      } else {
-        next();
-      }
-    },
+    createFederationFileMiddleware(
+      path.join(normalized.options.workspaceRoot, devServerOutputPath),
+      (req) => removeBaseHref(req, ngBuilderOptions.baseHref),
+    ),
   ];
 
   let first = true;
