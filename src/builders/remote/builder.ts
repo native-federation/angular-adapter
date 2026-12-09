@@ -263,5 +263,30 @@ export async function* runRemoteBuilder(
   }
 }
 
+// Angular's Sass compiler process keeps Node alive after a one-shot build; only Angular's own
+// builders can shut it down (shutdownSassWorkerPool isn't in @angular/build/private), so the CLI
+// entry exits like the build builder. Kept out of runRemoteBuilder, which ./internal exports.
+async function* runRemoteBuilderAndExit(
+  nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
+  context: BuilderContext
+): AsyncIterable<BuilderOutput> {
+  let success = false;
+  let ended = false;
+  try {
+    for await (const output of runRemoteBuilder(nfBuilderOptions, context)) {
+      success = output.success;
+      yield output;
+    }
+    ended = true;
+  } catch (error) {
+    success = false;
+    ended = true;
+    throw error;
+  } finally {
+    // A caller that stops the run early (watch mode) keeps its process.
+    if (ended) setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default createBuilder(runRemoteBuilder) as any;
+export default createBuilder(runRemoteBuilderAndExit) as any;
