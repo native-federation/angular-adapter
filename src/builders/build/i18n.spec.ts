@@ -213,9 +213,13 @@ describe('translateFederationArtifacts', () => {
     });
 
     it('recomputes the hashes in importmap.json next to the remoteEntry', () => {
+      // core >= 4.13 writes './'-relative values and integrity keys (core#310)
       vi.mocked(fs.readFileSync).mockImplementation(file => {
         if (String(file).endsWith('importmap.json')) {
-          return JSON.stringify({ imports: { a: 'a.js' }, integrity: { 'a.js': 'sha384-stale' } });
+          return JSON.stringify({
+            imports: { a: './a.js' },
+            integrity: { './a.js': 'sha384-stale' },
+          });
         }
         return String(file).endsWith('remoteEntry.json')
           ? '{}'
@@ -231,9 +235,12 @@ describe('translateFederationArtifacts', () => {
           .map(c => [posix(String(c[0])), JSON.parse(String(c[1]))])
       );
       expect(written['/ws/dist/browser/de/importmap.json'].integrity).toEqual({
-        'a.js': sha384('translated content'),
+        './a.js': sha384('translated content'),
       });
-      expect(written['/ws/dist/browser/de/importmap.json'].imports).toEqual({ a: 'a.js' });
+      expect(written['/ws/dist/browser/de/importmap.json'].imports).toEqual({ a: './a.js' });
+      expect(vi.mocked(fs.readFileSync)).toHaveBeenCalledWith(
+        expect.stringMatching(/[\\/]de[\\/]a\.js$/)
+      );
     });
 
     it('does not touch a remoteEntry without integrity hashes', () => {

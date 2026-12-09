@@ -24,11 +24,11 @@ importers:
         specifier: ^0.19.0
         version: 0.19.1
       '@softarc/native-federation':
-        specifier: ~4.11.0
-        version: 4.11.0
+        specifier: ~4.13.0
+        version: 4.13.0
       '@softarc/native-federation-orchestrator':
         specifier: ^4.11.0
-        version: 4.11.0(@softarc/native-federation@4.11.0)
+        version: 4.11.0(@softarc/native-federation@4.13.0)
       es-module-shims:
         specifier: ^2.8.0
         version: 2.8.4
@@ -1647,6 +1647,12 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==, tarball: https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.1.tgz}
 
+  '@sheriff-arch/sheriff-core@0.21.1':
+    resolution: {integrity: sha512-Ok9FN1OomQouYnP0u+/XgbxBWktAmLkn7kGUVSahZnxQ1paiS3/F/yY48AMmURoNVoFt29sdlfW8ezpzoKOmtA==, tarball: https://registry.npmjs.org/@sheriff-arch/sheriff-core/-/sheriff-core-0.21.1.tgz}
+    hasBin: true
+    peerDependencies:
+      typescript: '>=4.8 <7'
+
   '@softarc/native-federation-orchestrator@4.11.0':
     resolution: {integrity: sha512-y6YMOHLe0px8SH7jzp5Bb5lT/UkucDz0ochBs3PExxMQLv6UvqIZZoKaTUmcEPq3Jati7STjgz+etv0AfnKsUw==, tarball: https://registry.npmjs.org/@softarc/native-federation-orchestrator/-/native-federation-orchestrator-4.11.0.tgz}
     engines: {node: '>=20.6.0'}
@@ -1656,15 +1662,8 @@ packages:
       '@softarc/native-federation':
         optional: true
 
-  '@softarc/native-federation@4.11.0':
-    resolution: {integrity: sha512-hBVOO014K6SXRH6NYpvNVLqeFpZe7OTvA6cBFPA/chLIJC+hUM5GZr7hh6D1xJNcvtnuJ8d8mEhQIurACu+iDA==, tarball: https://registry.npmjs.org/@softarc/native-federation/-/native-federation-4.11.0.tgz}
-
-  '@softarc/sheriff-core@0.20.1':
-    resolution: {integrity: sha512-wcAAQzalyNqn0WJXPrHKwH1iiREtrSm0QRezUt+nUg/L807QHUdyoGK5moDU5fjQhOTPDp3M72xL1VhWkdxGLQ==, tarball: https://registry.npmjs.org/@softarc/sheriff-core/-/sheriff-core-0.20.1.tgz}
-    deprecated: Renamed to @sheriff-arch/sheriff-core. Update your dependencies and imports.
-    hasBin: true
-    peerDependencies:
-      typescript: '>=4.8 <7'
+  '@softarc/native-federation@4.13.0':
+    resolution: {integrity: sha512-nndeNXQDJD9B11il2bBNO3ph68KLmoqOk207e1zLwiJ5pp26kYj85kwCT5VcIASeEEbZRn/JKsDKynAYiViuAQ==, tarball: https://registry.npmjs.org/@softarc/native-federation/-/native-federation-4.13.0.tgz}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==, tarball: https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz}
@@ -2132,6 +2131,9 @@ packages:
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==, tarball: https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz}
+
+  es-module-lexer@3.0.5:
+    resolution: {integrity: sha512-RNq2lKJw53c7z9QRHeiKeA6Ez0oikOqiBGdmxQhKDxEiOX1g5QJR4IoFVwicn8uCZcRWNrXC3NZaJihgK7aEbg==, tarball: https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-3.0.5.tgz}
 
   es-module-shims@2.8.4:
     resolution: {integrity: sha512-ea5srn5L89PWVad6Qle6r2kg+HvvLiL/GHqgNx06eFrkERHkrTFWaqo1w8Sd+XI3Xr0iAG5x3ZQ7mQ/hnQzNpA==, tarball: https://registry.npmjs.org/es-module-shims/-/es-module-shims-2.8.4.tgz}
@@ -4465,24 +4467,24 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@softarc/native-federation-orchestrator@4.11.0(@softarc/native-federation@4.11.0)':
+  '@sheriff-arch/sheriff-core@0.21.1(typescript@6.0.3)':
+    dependencies:
+      typescript: 6.0.3
+
+  '@softarc/native-federation-orchestrator@4.11.0(@softarc/native-federation@4.13.0)':
     dependencies:
       semver: 7.8.6
     optionalDependencies:
-      '@softarc/native-federation': 4.11.0
+      '@softarc/native-federation': 4.13.0
 
-  '@softarc/native-federation@4.11.0':
+  '@softarc/native-federation@4.13.0':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
-      '@softarc/sheriff-core': 0.20.1(typescript@6.0.3)
+      '@sheriff-arch/sheriff-core': 0.21.1(typescript@6.0.3)
       chalk: 6.0.1
-      es-module-lexer: 2.3.2
+      es-module-lexer: 3.0.5
       semver: 7.8.6
       tinyglobby: 0.2.17
-      typescript: 6.0.3
-
-  '@softarc/sheriff-core@0.20.1(typescript@6.0.3)':
-    dependencies:
       typescript: 6.0.3
 
   '@standard-schema/spec@1.1.0': {}
@@ -4929,6 +4931,8 @@ snapshots:
   es-module-lexer@1.7.0: {}
 
   es-module-lexer@2.3.2: {}
+
+  es-module-lexer@3.0.5: {}
 
   es-module-shims@2.8.4: {}
 
