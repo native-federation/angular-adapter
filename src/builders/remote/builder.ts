@@ -201,10 +201,10 @@ export async function* runRemoteBuilder(
             throw new AbortedError('Build canceled before starting');
           }
 
-          // Snapshot but don't clear — unlike the build builder (which clears its
-          // buffer eagerly and relies on Angular's iterator to re-trigger), this
-          // builder owns its watcher, so if the build is aborted or fails the paths
-          // stay in pendingPaths and are retried on the next cycle.
+          // Snapshot but don't clear: if the build is aborted or fails the paths stay
+          // in pendingPaths and are retried on the next cycle. The build builder keeps
+          // them in a separate set instead, as its watch loop reads its buffer as
+          // "changed since the last rebuild" (#222).
           const changedFiles = [...changeWatcher.pendingPaths];
 
           await rebuildForFederation(
