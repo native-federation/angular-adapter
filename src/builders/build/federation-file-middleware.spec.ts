@@ -132,14 +132,14 @@ describe("createFederationFileMiddleware", () => {
       fs.writeFileSync(path.join(outputPath, "remoteEntry.json"), "{}");
     });
 
-    it("sends no-cache and a weak ETag with a 200", () => {
+    it("sends no-cache and an ETag with a 200", () => {
       const { res } = serve("/remoteEntry.json");
 
       expect(res.writeHead).toHaveBeenCalledWith(
         200,
         expect.objectContaining({ "Cache-Control": "no-cache" }),
       );
-      expect(etagOf(res)).toMatch(/^W\/".+"$/);
+      expect(etagOf(res)).toMatch(/^".+"$/);
     });
 
     it("answers a matching If-None-Match with an empty 304", () => {
@@ -161,18 +161,30 @@ describe("createFederationFileMiddleware", () => {
     });
 
     it("serves the new body when the file changed since the cached ETag", () => {
-      const staleEtag = etagOf(serve("/remoteEntry.json").res);
-      // Different size and an explicit older mtime, so the ETag changes regardless of
-      // the file system's mtime resolution.
       const file = path.join(outputPath, "remoteEntry.json");
-      fs.writeFileSync(file, '{"exposes":[]}');
-      fs.utimesSync(file, new Date(1_000_000), new Date(1_000_000));
+      // Same size and same whole-second mtime, as after a rebuild within a coarse (1-2 s)
+      // mtime resolution: only the bytes differ, and the ETag still has to change.
+      const mtime = new Date(1_700_000_000_000);
+      fs.writeFileSync(file, '{"a":1}');
+      fs.utimesSync(file, mtime, mtime);
+      const staleEtag = etagOf(serve("/remoteEntry.json").res);
+      fs.writeFileSync(file, '{"a":2}');
+      fs.utimesSync(file, mtime, mtime);
 
       const { res } = serve("/remoteEntry.json", undefined, staleEtag);
 
       expect(etagOf(res)).not.toBe(staleEtag);
       expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
-      expect(res.end.mock.calls[0][0].toString("utf-8")).toBe('{"exposes":[]}');
+      expect(res.end.mock.calls[0][0].toString("utf-8")).toBe('{"a":2}');
+    });
+
+    it("passes a directory along instead of reading it", () => {
+      fs.mkdirSync(path.join(outputPath, "assets"));
+
+      const { res, next } = serve("/assets");
+
+      expect(next).toHaveBeenCalled();
+      expect(res.writeHead).not.toHaveBeenCalled();
     });
 
     it("serves a 200 for a non-matching If-None-Match", () => {

@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import * as fs from "fs";
 import * as mrmime from "mrmime";
 import * as path from "path";
@@ -25,20 +26,24 @@ export function createFederationFileMiddleware(
     const url = new URL(rawUrl || "/", "http://localhost").pathname;
     const fileName = path.join(outputPath, url);
 
-    const stat = fs.statSync(fileName, { throwIfNoEntry: false });
-
-    if (url === "/" || url === "" || !stat) {
+    if (
+      url === "/" ||
+      url === "" ||
+      !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()
+    ) {
       next();
       return;
     }
 
+    const body = fs.readFileSync(fileName);
     const headers = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
       "Access-Control-Allow-Headers": "Content-Type",
       // No max-age/immutable: dev file names aren't content-hashed (#223).
       "Cache-Control": "no-cache",
-      ETag: `W/"${stat.size}-${stat.mtimeMs}"`,
+      // From the bytes: size+mtime misses a same-size rewrite within coarse mtime resolution.
+      ETag: `"${createHash("sha1").update(body).digest("base64url")}"`,
     };
 
     if (req.headers["if-none-match"] === headers.ETag) {
@@ -48,7 +53,6 @@ export function createFederationFileMiddleware(
     }
 
     const mimeType = mrmime.lookup(path.extname(fileName)) || "text/javascript";
-    const body = fs.readFileSync(fileName);
 
     res.writeHead(200, { "Content-Type": mimeType, ...headers });
     res.end(body);
