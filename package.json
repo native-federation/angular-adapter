@@ -11,13 +11,7 @@
   },
   "peerDependencies": {
     "@angular/build": "~21.2.0",
-    "@angular-devkit/build-angular": "~21.2.0",
-    "@angular/localize": "~21.2.0"
-  },
-  "peerDependenciesMeta": {
-    "@angular/localize": {
-      "optional": true
-    }
+    "@angular-devkit/build-angular": "~21.2.0"
   },
   "dependencies": {
     "@softarc/native-federation": "~4.13.0",
