@@ -173,10 +173,9 @@ export async function* runRemoteBuilder(
   syncFederationWatcher();
 
   const rebuildQueue = new RebuildQueue();
-  let success = true;
 
   try {
-    yield { success };
+    yield { success: true };
 
     while (nfBuilderOptions.watch && changeWatcher) {
       await changeWatcher.waitForChange();
@@ -253,8 +252,7 @@ export async function* runRemoteBuilder(
       // promise, so the next loop iteration picks it up immediately. The aborted
       // build left its paths in pendingPaths, so nothing is lost.
       if (trackResult.type === 'completed' && !trackResult.result.cancelled) {
-        success = trackResult.result.success;
-        yield { success };
+        yield { success: trackResult.result.success };
       }
     }
   } finally {
@@ -262,12 +260,29 @@ export async function* runRemoteBuilder(
     rebuildQueue.dispose();
     await adapter.dispose();
     await changeWatcher?.watcher.close();
+  }
+}
 
-    // Angular's Sass compiler process keeps Node alive; only Angular's own builders can shut it
-    // down (shutdownSassWorkerPool isn't in @angular/build/private), so exit like the build builder.
+// Angular's Sass compiler process keeps Node alive after a one-shot build; only Angular's own
+// builders can shut it down (shutdownSassWorkerPool isn't in @angular/build/private), so the CLI
+// entry exits like the build builder. Kept out of runRemoteBuilder, which ./internal exports.
+async function* runRemoteBuilderAndExit(
+  nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
+  context: BuilderContext
+): AsyncIterable<BuilderOutput> {
+  let success = false;
+  try {
+    for await (const output of runRemoteBuilder(nfBuilderOptions, context)) {
+      success = output.success;
+      yield output;
+    }
+  } catch (error) {
+    success = false;
+    throw error;
+  } finally {
     setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
   }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default createBuilder(runRemoteBuilder) as any;
+export default createBuilder(runRemoteBuilderAndExit) as any;
