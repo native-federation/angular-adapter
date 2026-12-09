@@ -271,16 +271,20 @@ async function* runRemoteBuilderAndExit(
   context: BuilderContext
 ): AsyncIterable<BuilderOutput> {
   let success = false;
+  let ended = false;
   try {
     for await (const output of runRemoteBuilder(nfBuilderOptions, context)) {
       success = output.success;
       yield output;
     }
+    ended = true;
   } catch (error) {
     success = false;
+    ended = true;
     throw error;
   } finally {
-    setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
+    // A caller that stops the run early (watch mode) keeps its process.
+    if (ended) setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
   }
 }
 
