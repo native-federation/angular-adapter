@@ -173,9 +173,10 @@ export async function* runRemoteBuilder(
   syncFederationWatcher();
 
   const rebuildQueue = new RebuildQueue();
+  let success = true;
 
   try {
-    yield { success: true };
+    yield { success };
 
     while (nfBuilderOptions.watch && changeWatcher) {
       await changeWatcher.waitForChange();
@@ -252,7 +253,8 @@ export async function* runRemoteBuilder(
       // promise, so the next loop iteration picks it up immediately. The aborted
       // build left its paths in pendingPaths, so nothing is lost.
       if (trackResult.type === 'completed' && !trackResult.result.cancelled) {
-        yield { success: trackResult.result.success };
+        success = trackResult.result.success;
+        yield { success };
       }
     }
   } finally {
@@ -260,6 +262,10 @@ export async function* runRemoteBuilder(
     rebuildQueue.dispose();
     await adapter.dispose();
     await changeWatcher?.watcher.close();
+
+    // Angular's Sass compiler process keeps Node alive; only Angular's own builders can shut it
+    // down (shutdownSassWorkerPool isn't in @angular/build/private), so exit like the build builder.
+    setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
   }
 }
 
