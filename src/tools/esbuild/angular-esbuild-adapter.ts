@@ -124,7 +124,8 @@ export async function createAngularBuildAdapter(
   };
 
   // The contexts share one SourceFileCache, whose referencedFiles each Angular build overwrites;
-  // the union keeps every context's templates and styles in the federation watch set.
+  // the union keeps every context's templates and styles in the federation watch set. Writing it
+  // back is safe: Angular only reads the field in invalidate(), for a return value we ignore.
   const keepReferencedFiles = (name: string, bundlerCache: SourceFileCache): void => {
     referencedFilesByContext.set(name, bundlerCache.referencedFiles ?? []);
     bundlerCache.referencedFiles = [...new Set([...referencedFilesByContext.values()].flat())];
@@ -151,7 +152,9 @@ export async function createAngularBuildAdapter(
         bundleContext.cache.bundlerCache.invalidate(new Set(opts.modifiedFiles));
       }
       const result = await bundleContext.ctx.rebuild();
-      if (bundleContext.kind !== 'shared') keepReferencedFiles(name, bundleContext.cache.bundlerCache);
+      if (bundleContext.kind !== 'shared') {
+        keepReferencedFiles(name, bundleContext.cache.bundlerCache);
+      }
       // Without `entry`, core matches hashed entries by file name (core#193).
       const entryByOutputName = entriesByOutputName(
         result.metafile,
