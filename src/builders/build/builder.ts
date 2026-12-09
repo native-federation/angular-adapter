@@ -55,6 +55,7 @@ import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import {
   createFederationFreshness,
+  createPendingRebuild,
   shouldRunWatcherRebuild,
   shouldWakeFederation,
 } from "./watch-decisions.js";
@@ -569,6 +570,8 @@ export async function* runBuilder(
 
   let ngBuildStatus: { success: boolean } = { success: false };
 
+  const rebuildWithPending = createPendingRebuild(nfWatcher);
+
   // Shared by both rebuild triggers. RebuildQueue serializes calls (aborts + awaits the
   // previous build before starting the next), so the two drivers never run this at once.
   const runFederationRebuild = async (
@@ -600,20 +603,14 @@ export async function* runBuilder(
         throw new AbortedError("[builder] Before federation build.");
       }
 
-      // Invalidate only files that changed since the last rebuild, falling back to all
-      // source files when the buffer is empty (e.g. first watch rebuild). Unlike the
-      // remote builder, the buffer is cleared eagerly here because Angular's iterator —
-      // not this buffer — re-triggers the next Angular-driven rebuild.
-      const changedFiles = nfWatcher ? [...nfWatcher.get()] : [];
-
-      if (nfWatcher) nfWatcher.clear();
-
-      await rebuildForFederation(
-        normalized.config,
-        normalized.options,
-        externals,
-        changedFiles,
-        signal,
+      await rebuildWithPending((changedFiles) =>
+        rebuildForFederation(
+          normalized.config,
+          normalized.options,
+          externals,
+          changedFiles,
+          signal,
+        ),
       );
 
       syncFederationWatcher();
