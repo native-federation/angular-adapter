@@ -273,6 +273,50 @@ describe('createAngularBuildAdapter', () => {
     expect(normalized.cache.bundlerCache.invalidate).toHaveBeenCalledWith(new Set(['a.ts']));
   });
 
+  // Angular's compiler plugin overwrites the shared cache's referencedFiles after each context's
+  // build, and core builds the exposed context last. A mapped lib's style outside the lib folder
+  // (and outside every exposed import graph) then dropped out of the federation watch set.
+  it('keeps the referenced files of every Angular context in the shared bundler cache', async () => {
+    const bundlerCache: { referencedFiles?: readonly string[] } & Record<string, unknown> = {
+      invalidate: vi.fn(),
+      loadResultCache: {},
+    };
+    vi.mocked(normalizeContextOptions).mockReturnValue(
+      normalizedWith({ cache: { bundlerCache, cachePath: '/c' } }) as never
+    );
+    const ctxReferencing = (files: string[]) => {
+      const ctx = makeCtx();
+      const rebuild = ctx.rebuild.getMockImplementation()!;
+      ctx.rebuild.mockImplementation(async () => {
+        bundlerCache.referencedFiles = files;
+        return rebuild();
+      });
+      return { ctx: ctx as never, pluginDisposed: Promise.resolve() };
+    };
+    vi.mocked(createAngularEsbuildContext)
+      .mockResolvedValueOnce(ctxReferencing(['/ws/libs/ui/card.ts', '/ws/styles/card.scss']))
+      .mockResolvedValueOnce(ctxReferencing(['/ws/src/exposed.ts', '/ws/src/exposed.html']));
+    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    await adapter.setup('mapping-bundle', mapping);
+    await adapter.setup('mapping-or-exposed', exposed);
+
+    await adapter.build('mapping-bundle');
+    await adapter.build('mapping-or-exposed');
+
+    expect([...bundlerCache.referencedFiles!].sort()).toEqual([
+      '/ws/libs/ui/card.ts',
+      '/ws/src/exposed.html',
+      '/ws/src/exposed.ts',
+      '/ws/styles/card.scss',
+    ]);
+
+    // A disposed context's files leave the union.
+    await adapter.dispose('mapping-or-exposed');
+    await adapter.build('mapping-bundle');
+
+    expect(bundlerCache.referencedFiles).toEqual(['/ws/libs/ui/card.ts', '/ws/styles/card.scss']);
+  });
+
   it('throws AbortedError when the signal is already aborted', async () => {
     const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
     await adapter.setup('remote', exposed);

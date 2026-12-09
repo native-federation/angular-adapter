@@ -63,6 +63,7 @@ export async function createAngularBuildAdapter(
   const sharedBundleSettings = await resolveSharedBundleSettings(ngBuilderOptions, context);
   const externalsCacheKey = createExternalsCacheKey(sharedBundleSettings);
   const bundleContextCache = new Map<string, EsbuildContextResult>();
+  const referencedFilesByContext = new Map<string, readonly string[]>();
 
   const disposeWhere = async (
     matches: (entry: EsbuildContextResult, name: string) => boolean
@@ -72,6 +73,7 @@ export async function createAngularBuildAdapter(
     for (const [name, entry] of bundleContextCache) {
       if (!matches(entry, name)) continue;
       bundleContextCache.delete(name);
+      referencedFilesByContext.delete(name);
       disposals.push(
         (async () => {
           await entry.ctx.dispose();
@@ -121,6 +123,13 @@ export async function createAngularBuildAdapter(
     });
   };
 
+  // The contexts share one SourceFileCache, whose referencedFiles each Angular build overwrites;
+  // the union keeps every context's templates and styles in the federation watch set.
+  const keepReferencedFiles = (name: string, bundlerCache: SourceFileCache): void => {
+    referencedFilesByContext.set(name, bundlerCache.referencedFiles ?? []);
+    bundlerCache.referencedFiles = [...new Set([...referencedFilesByContext.values()].flat())];
+  };
+
   const build = async (
     name: string,
     opts: {
@@ -142,6 +151,7 @@ export async function createAngularBuildAdapter(
         bundleContext.cache.bundlerCache.invalidate(new Set(opts.modifiedFiles));
       }
       const result = await bundleContext.ctx.rebuild();
+      if (bundleContext.kind !== 'shared') keepReferencedFiles(name, bundleContext.cache.bundlerCache);
       // Without `entry`, core matches hashed entries by file name (core#193).
       const entryByOutputName = entriesByOutputName(
         result.metafile,
