@@ -1,6 +1,10 @@
 import * as path from "path";
 
-import { isUnderAnyDir, isUnderDir } from "@softarc/native-federation/internal";
+import {
+  isUnderAnyDir,
+  isUnderDir,
+  type NfFileWatcher,
+} from "@softarc/native-federation/internal";
 
 export interface FederationFreshness {
   /** Record the outcome of a watcher-driven federation rebuild. */
@@ -26,6 +30,21 @@ export function createFederationFreshness(): FederationFreshness {
       fresh = false;
       return covers;
     },
+  };
+}
+
+// Paths stay pending until a rebuild succeeds: an aborted one may not have reached every context (#222).
+// The watch loop only sees the buffer; that's safe because every cancel comes with a new trigger.
+export function createPendingRebuild(
+  buffer: Pick<NfFileWatcher, "get" | "clear"> | undefined,
+): (rebuild: (paths: string[]) => Promise<unknown>) => Promise<void> {
+  const pending = new Set<string>();
+
+  return async (rebuild) => {
+    for (const p of buffer?.get() ?? []) pending.add(p);
+    buffer?.clear();
+    await rebuild([...pending]);
+    pending.clear();
   };
 }
 

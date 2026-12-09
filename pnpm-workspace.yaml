@@ -39,4 +39,4 @@ overrides:
   'webpack-dev-middleware@7': '^7.4.6'
   # No fixed 0.7 release. sockjs declares ^0.7.4 and faye-websocket >=0.5.1; 0.8 only
   # disables draft-75/76 handshakes by default, which browsers don't use
-  'websocket-driver@0': '^0.8.2'
+  'websocket-driver@0': '^0.8.3'
