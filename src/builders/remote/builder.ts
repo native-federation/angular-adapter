@@ -201,10 +201,10 @@ export async function* runRemoteBuilder(
             throw new AbortedError('Build canceled before starting');
           }
 
-          // Snapshot but don't clear — unlike the build builder (which clears its
-          // buffer eagerly and relies on Angular's iterator to re-trigger), this
-          // builder owns its watcher, so if the build is aborted or fails the paths
-          // stay in pendingPaths and are retried on the next cycle.
+          // Snapshot but don't clear: if the build is aborted or fails the paths stay
+          // in pendingPaths and are retried on the next cycle. The build builder keeps
+          // them in a separate set instead, as its watch loop reads its buffer as
+          // "changed since the last rebuild" (#222).
           const changedFiles = [...changeWatcher.pendingPaths];
 
           await rebuildForFederation(
@@ -263,5 +263,30 @@ export async function* runRemoteBuilder(
   }
 }
 
+// Angular's Sass compiler process keeps Node alive after a one-shot build; only Angular's own
+// builders can shut it down (shutdownSassWorkerPool isn't in @angular/build/private), so the CLI
+// entry exits like the build builder. Kept out of runRemoteBuilder, which ./internal exports.
+async function* runRemoteBuilderAndExit(
+  nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
+  context: BuilderContext
+): AsyncIterable<BuilderOutput> {
+  let success = false;
+  let ended = false;
+  try {
+    for await (const output of runRemoteBuilder(nfBuilderOptions, context)) {
+      success = output.success;
+      yield output;
+    }
+    ended = true;
+  } catch (error) {
+    success = false;
+    ended = true;
+    throw error;
+  } finally {
+    // A caller that stops the run early (watch mode) keeps its process.
+    if (ended) setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default createBuilder(runRemoteBuilder) as any;
+export default createBuilder(runRemoteBuilderAndExit) as any;

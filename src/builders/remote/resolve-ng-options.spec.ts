@@ -33,4 +33,11 @@ describe('resolveNgBuilderOptions', () => {
 
     expect(script.zoneless).toBe(true);
   });
+
+  // #216: both the exposed modules and the shared externals read it off these options.
+  it('forwards define', async () => {
+    const { ngBuilderOptions } = await scriptSettingsFor({ define: { FEATURE_X: 'false' } });
+
+    expect(ngBuilderOptions.define).toEqual({ FEATURE_X: 'false' });
+  });
 });

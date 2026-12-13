@@ -39,6 +39,7 @@ export async function resolveNgBuilderOptions(
     optimization: remote.optimization,
     preserveSymlinks: remote.preserveSymlinks,
     polyfills: remote.polyfills,
+    define: remote.define,
   } as ApplicationBuilderOptions;
 
   return { ngBuilderOptions, projectRoot, projectSourceRoot };

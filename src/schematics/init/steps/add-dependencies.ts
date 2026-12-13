@@ -1,5 +1,5 @@
 import { SchematicsException, type SchematicContext, type Tree } from '@angular-devkit/schematics';
-import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks/index.js';
+import { NodePackageInstallTask } from '@angular-devkit/schematics/tasks';
 
 type DependencyType = 'dependencies' | 'devDependencies';
 type PackageJson = Partial<Record<DependencyType, Record<string, string>>>;
@@ -30,7 +30,7 @@ export function addDependencies(
 
   addDependency('dependencies', 'es-module-shims', '^2.8.0');
 
-  addDependency('devDependencies', '@softarc/native-federation-orchestrator', '^4.10.0', true);
+  addDependency('devDependencies', '@softarc/native-federation-orchestrator', '^4.11.0', true);
 
   if (ssr) {
     console.log('SSR detected ...');

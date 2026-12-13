@@ -12,7 +12,6 @@ allowBuilds:
   msgpackr-extract: false
   msw: true
   nx: false
-# nx (via @nx/devkit) and @angular/build pin these to vulnerable versions; drop once they ship the fixes
+# nx 24.1 (via @nx/devkit) pins minimatch 11.0.8 (GHSA-3924-r96c-gp9w); drop once nx ships the fix
 overrides:
-  'nx>undici': '^7.29.1'
-  '@angular/build>vite': '^8.3.3'
+  'minimatch@>=11.0.6 <11.0.10': '^11.0.10'
