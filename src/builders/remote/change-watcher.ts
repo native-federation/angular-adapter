@@ -13,6 +13,8 @@ export function createDebouncedChangeWatcher(
   rebuildDelay: number
 ): DebouncedChangeWatcher {
   const pendingPaths = new Set<string>();
+  // A path joins pendingPaths with its wake, so a re-save aborts the rebuild or follows it (#239).
+  const arrivedPaths = new Set<string>();
 
   let notifyChange: () => void = () => {};
   let changePromise: Promise<void> = new Promise<void>(r => (notifyChange = r));
@@ -27,6 +29,8 @@ export function createDebouncedChangeWatcher(
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
+      for (const p of arrivedPaths) pendingPaths.add(p);
+      arrivedPaths.clear();
       notifyChange();
     }, debounceMs);
   };
@@ -34,7 +38,7 @@ export function createDebouncedChangeWatcher(
   const watcher = createNfWatcher({
     watch: watchpackWatch,
     onChange: p => {
-      pendingPaths.add(p);
+      arrivedPaths.add(p);
       scheduleNotify();
     },
   });
