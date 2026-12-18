@@ -1,6 +1,6 @@
 import * as path from 'path';
 
-import { resolveCachePath } from './resolve-cache-path.js';
+import { resolveCachePath, resolveCompilerCacheDir } from './resolve-cache-path.js';
 
 const root = path.resolve('/workspace/app');
 
@@ -45,4 +45,21 @@ describe('resolveCachePath', () => {
       expect(() => resolveCachePath(root, cachePath)).toThrow(/contains the workspace root/);
     }
   );
+});
+
+describe('resolveCompilerCacheDir', () => {
+  // #223: one folder per project, so parallel builds don't share a .tsbuildinfo or LMDB.
+  it('nests the Angular version and the project under ng-cache', () => {
+    expect(resolveCompilerCacheDir(root, 'mfe1', '22.3.0')).toBe(
+      path.join(root, 'ng-cache', '22.3.0', 'mfe1')
+    );
+  });
+
+  // The exact value is the installed @angular/build; asserting it would repeat the helper.
+  it('defaults the version segment to a semver version', () => {
+    const dir = path.relative(path.join(root, 'ng-cache'), resolveCompilerCacheDir(root, 'mfe1'));
+    expect(path.dirname(dir)).toMatch(/^\d+\.\d+\.\d+/);
+    expect(path.dirname(dir)).not.toContain(path.sep);
+    expect(path.basename(dir)).toBe('mfe1');
+  });
 });
