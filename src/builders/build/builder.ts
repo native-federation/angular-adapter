@@ -213,6 +213,7 @@ export async function* runBuilder(
       instrumentForCoverage: nfBuilderOptions.instrumentForCoverage,
       manageTsConfig: declaresTsConfig,
       fallbackEntryPoints: entryPoints,
+      sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
     context,
   );
