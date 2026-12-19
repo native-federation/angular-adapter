@@ -32,7 +32,7 @@ import { withDiskCaseWorkspaceRoot } from '../../utils/disk-case.js';
 import { checkForInvalidImports } from '../../utils/check-for-invalid-imports.js';
 import { warnFlatExternals } from '../../utils/warn-flat-externals.js';
 import { federationSourceFiles } from '../../utils/federation-source-files.js';
-import { resolveCachePath } from '../../utils/resolve-cache-path.js';
+import { resolveCachePath, resolveCompilerCacheDir } from '../../utils/resolve-cache-path.js';
 
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
@@ -87,6 +87,7 @@ export async function* runRemoteBuilder(
       // Required by the schema, so the tsconfig is always the builder's to manage.
       manageTsConfig: true,
       fallbackEntryPoints: entryPoints,
+      sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
     context
   );
@@ -94,6 +95,7 @@ export async function* runRemoteBuilder(
   setLogLevel(nfBuilderOptions.verbose ? 'verbose' : 'info');
 
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
+  const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
   const normalized = await normalizeFederationOptions(
     {
@@ -109,7 +111,7 @@ export async function* runRemoteBuilder(
       entryPoints,
       cacheExternalArtifacts: nfBuilderOptions.cacheExternalArtifacts !== false,
     },
-    createFederationCache(cachePath, new SourceFileCache(cachePath))
+    createFederationCache(cachePath, new SourceFileCache(compilerCacheDir))
   );
 
   // Mapped paths are checked by core's normalizeFederationOptions, which sees the
@@ -181,10 +183,7 @@ export async function* runRemoteBuilder(
       await changeWatcher.waitForChange();
       changeWatcher.resetChangePromise();
 
-      // fs.watch fires multiple events per save (write+rename, plus overlapping
-      // directory and per-file watchers). Redundant events arriving during a
-      // rebuild resolve the next promise, so without this guard the loop runs a
-      // second phantom build with an empty snapshot once the first one finishes.
+      // Every wake should bring a path (#239); skip rather than rewrite unchanged output if not.
       if (changeWatcher.pendingPaths.size === 0) continue;
 
       // The freshly-reset change promise doubles as the interrupt signal: if a
@@ -222,15 +221,14 @@ export async function* runRemoteBuilder(
             changedFiles
           );
 
-          // Clear only what we consumed. Any paths pushed during the build
-          // remain in pendingPaths and will drive the next iteration.
-          for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
-
           syncFederationWatcher();
 
           if (signal?.aborted) {
             throw new AbortedError('[remote-builder] After federation build.');
           }
+
+          // After the abort check: a re-save during the build aborted it, so its path stays (#239).
+          for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
 
           logger.info('Done!');
 

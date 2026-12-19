@@ -79,6 +79,40 @@ describe('resolveSharedBundleSettings', () => {
     expect(resolved.sourcemap).toBe(expected);
   });
 
+  // #238: `false` drops the maps; `true` never turns them on. The `undefined` default is pinned by
+  // the `sourceMap`-only table above.
+  it.each([
+    [false, true, false],
+    [false, { scripts: true, hidden: true }, false],
+    [true, false, false],
+  ])(
+    'with sharedPackagesSourceMap %j, normalizes sourceMap %j to %j',
+    async (sharedPackagesSourceMap, sourceMap, expected) => {
+      writeBrowserslist('Chrome 120\n');
+
+      const resolved = await resolveSharedBundleSettings(
+        { sharedPackagesSourceMap, sourceMap } as never,
+        contextFor()
+      );
+
+      expect(resolved.sourcemap).toBe(expected);
+    }
+  );
+
+  // Not the key of `sourceMap: false` either: script.sourcesContent follows sourceMap on its own.
+  it('changes the key when sharedPackagesSourceMap turns the maps off', async () => {
+    writeBrowserslist('Chrome 120\n');
+    const keyFor = async (options: unknown) =>
+      createExternalsCacheKey(
+        await resolveSharedBundleSettings(options as never, contextFor()),
+        versions
+      );
+
+    expect(await keyFor({ sourceMap: true, sharedPackagesSourceMap: false })).not.toEqual(
+      await keyFor({ sourceMap: true })
+    );
+  });
+
   // Style source maps never touch shared externals, so they must not miss the cache.
   it('keeps the key when only style source maps change', async () => {
     writeBrowserslist('Chrome 120\n');

@@ -50,7 +50,10 @@ import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.
 import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
 import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
-import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
+import {
+  resolveCachePath,
+  resolveCompilerCacheDir,
+} from "./../../utils/resolve-cache-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
@@ -210,6 +213,7 @@ export async function* runBuilder(
       instrumentForCoverage: nfBuilderOptions.instrumentForCoverage,
       manageTsConfig: declaresTsConfig,
       fallbackEntryPoints: entryPoints,
+      sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
     context,
   );
@@ -258,6 +262,7 @@ export async function* runBuilder(
       );
 
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
+  const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
   const normalized = await normalizeFederationOptions(
     {
@@ -278,7 +283,7 @@ export async function* runBuilder(
       buildNotifications: nfBuilderOptions.buildNotifications,
       cacheExternalArtifacts: nfBuilderOptions.cacheExternalArtifacts !== false,
     },
-    createFederationCache(cachePath, new SourceFileCache(cachePath)),
+    createFederationCache(cachePath, new SourceFileCache(compilerCacheDir)),
   );
 
   // Mapped paths are checked by core's normalizeFederationOptions, which sees the

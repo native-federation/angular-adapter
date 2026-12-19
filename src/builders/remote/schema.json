@@ -8,7 +8,7 @@
   "properties": {
     "tsConfig": {
       "type": "string",
-      "description": "Path to the tsconfig used to compile the exposed modules and shared mappings. It also drives esbuild's module resolution, so it must declare or extend the workspace baseUrl/paths. The builder owns this file's `files` array and rewrites it on every build; comments are not preserved."
+      "description": "Path to the tsconfig used to compile the exposed modules and shared mappings. It also drives esbuild's module resolution, so it must declare or extend the workspace baseUrl/paths. The builder never changes this file and ignores its `files`."
     },
     "dev": {
       "type": "boolean",
@@ -65,6 +65,11 @@
     "cachePath": {
       "type": "string",
       "description": "Folder for the federation cache, relative to the workspace root. Defaults to 'node_modules/.cache/native-federation'. Avoid '.angular/cache' (Angular purges it); use e.g. '.angular/nf-cache' and gitignore it."
+    },
+    "sharedPackagesSourceMap": {
+      "type": "boolean",
+      "default": true,
+      "description": "Set to false to build the shared bundles (the packages in the federation config's 'shared') without source maps. Exposed modules and shared mappings keep following 'sourceMap'."
     },
     "assets": {
       "type": "array",
