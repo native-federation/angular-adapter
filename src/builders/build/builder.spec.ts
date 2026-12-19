@@ -4,6 +4,7 @@ import { buildForFederation } from "@softarc/native-federation";
 import type { MockInstance } from "vitest";
 
 import { runBuilder } from "./builder.js";
+import { getI18nConfig, translateFederationArtifacts } from "./i18n.js";
 
 // runBuilder is exported through ./internal, so it has to leave the process to its caller: only
 // the CLI entry exits (#237). Everything it reaches outside this file is faked; one-shot runs only.
@@ -77,21 +78,24 @@ vi.mock("../../utils/resolve-cache-path.js", () => ({
   resolveCompilerCacheDir: () => "/cache/ng-cache/app",
 }));
 vi.mock("./i18n.js", () => ({
-  getI18nConfig: async () => undefined,
+  getI18nConfig: vi.fn(async () => undefined),
   getSourceLocaleCode: () => "",
   getLocaleSubPath: () => "",
-  translateFederationArtifacts: () => {},
+  translateFederationArtifacts: vi.fn(() => {}),
 }));
+
+const appOptions = {
+  tsConfig: "projects/app/tsconfig.app.json",
+  outputPath: "dist/app",
+};
 
 const context = {
   workspaceRoot: "/ws",
   target: { project: "app", target: "build" },
   getTargetOptions: async () => ({}),
   getBuilderNameForTarget: async () => "@angular/build:application",
-  validateOptions: async () => ({
-    tsConfig: "projects/app/tsconfig.app.json",
-    outputPath: "dist/app",
-  }),
+  // A copy per run, because runBuilder writes to the options it gets.
+  validateOptions: vi.fn(async () => ({ ...appOptions })),
 } as unknown as BuilderContext;
 
 async function runOnce(): Promise<BuilderOutput[]> {
@@ -132,6 +136,27 @@ describe("runBuilder", () => {
     expect(await runOnce()).toEqual([{ success: false }]);
     vi.runAllTimers();
 
+    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(buildApplication).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  // #245 exited here before anything was disposed; under --watch, the open federation contexts
+  // then made esbuild's service print a Go deadlock trace below the translation error.
+  it("reports a failed translation of the federation artifacts as a result, after cleaning up", async () => {
+    vi.mocked(context.validateOptions).mockResolvedValueOnce({ ...appOptions, localize: true });
+    vi.mocked(getI18nConfig).mockResolvedValueOnce({
+      sourceLocale: "en-US",
+      locales: { de: "src/locale/messages.de.xlf" },
+    });
+    vi.mocked(translateFederationArtifacts).mockImplementationOnce(() => {
+      throw new Error('No translation found for "greeting"');
+    });
+
+    expect(await runOnce()).toEqual([{ success: false }]);
+    vi.runAllTimers();
+
+    expect(translateFederationArtifacts).toHaveBeenCalledOnce();
     expect(adapter.dispose).toHaveBeenCalledOnce();
     expect(buildApplication).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();

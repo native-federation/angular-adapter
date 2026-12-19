@@ -514,8 +514,10 @@ export async function* runBuilder(
         translationOptions,
       );
     } catch {
-      // translateFederationArtifacts logged the cause; the open watcher would otherwise keep the process alive
-      process.exit(1);
+      // translateFederationArtifacts logged the cause
+      await disposeBuild();
+      yield { success: false };
+      return;
     }
     logger.measure(start, "To translate the artifacts.");
   }
