@@ -1,4 +1,6 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
+import { createRequire } from 'node:module';
+import * as path from 'path';
 import { rebuildForFederation } from '@softarc/native-federation';
 import { AbortedError } from '@softarc/native-federation/internal';
 import type { Mock } from 'vitest';
@@ -23,9 +25,14 @@ vi.mock('fs', async importOriginal => ({
   ...(await importOriginal<object>()),
   mkdirSync: () => undefined,
 }));
+const sourceFileCacheDirs = vi.hoisted(() => [] as string[]);
 vi.mock('@angular/build/private', () => ({
   deleteOutputDir: async () => {},
-  SourceFileCache: class {},
+  SourceFileCache: class {
+    constructor(persistentCachePath: string) {
+      sourceFileCacheDirs.push(persistentCachePath);
+    }
+  },
 }));
 vi.mock('@softarc/native-federation', () => ({
   buildForFederation: async () => {},
@@ -203,5 +210,28 @@ describe('runRemoteBuilder watch loop', () => {
     await untilRebuilds(3);
     expect(rebuiltPaths()[2]).toEqual(['/ws/a.ts', '/ws/c.ts', '/ws/b.ts']);
     await builder.return?.();
+  });
+});
+
+// Its own describe, so it doesn't inherit the watch loop's fake timers.
+describe('runRemoteBuilder compiler cache', () => {
+  // #223: keyed by the Angular project, not the federation projectName, so parallel builds
+  // of different projects never share a .tsbuildinfo or LMDB.
+  it('gives the project its own compiler cache folder', async () => {
+    // The watch cases construct a SourceFileCache too.
+    sourceFileCacheDirs.length = 0;
+    const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
+    const options = { tsConfig: 'tsconfig.federation.json', watch: false, projectName: 'other' };
+    const builder = runRemoteBuilder(
+      options as NfRemoteBuilderSchema,
+      context
+    )[Symbol.asyncIterator]();
+    await builder.next();
+    await builder.return?.();
+
+    const { version } = createRequire(import.meta.url)('@angular/build/package.json') as {
+      version: string;
+    };
+    expect(sourceFileCacheDirs).toEqual([path.join('/cache', 'ng-cache', version, 'remote')]);
   });
 });

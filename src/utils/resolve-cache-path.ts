@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { createRequire } from 'node:module';
 
 import { getDefaultCachePath } from '@softarc/native-federation/internal';
 
@@ -9,8 +10,8 @@ export function resolveCachePath(workspaceRoot: string, cachePath?: string): str
 
   const resolved = path.resolve(workspaceRoot, cachePath);
 
-  // Core purges `<cachePath>/<project>` whenever the adapter's minor changes, so a cachePath
-  // at or above the workspace root could delete a source folder named like the project.
+  // Core purges `<cachePath>/<name>` whenever its own minor changes, so a cachePath at or
+  // above the workspace root could delete a source folder named like the federation config.
   const up = path.relative(resolved, workspaceRoot);
   const isOutside = up === '..' || up.startsWith(`..${path.sep}`) || path.isAbsolute(up);
   if (!isOutside) {
@@ -21,4 +22,19 @@ export function resolveCachePath(workspaceRoot: string, cachePath?: string): str
   }
 
   return resolved;
+}
+
+// The compiler cache, versioned like Angular's own. Core's folder names hold only
+// `[A-Za-z0-9_]`, so `ng-cache` never collides with the `<cacheRoot>/<name>` core purges.
+export function resolveCompilerCacheDir(
+  cacheRoot: string,
+  project: string,
+  angularVersion: string = readAngularBuildVersion()
+): string {
+  return path.join(cacheRoot, 'ng-cache', angularVersion, project);
+}
+
+function readAngularBuildVersion(): string {
+  const require = createRequire(import.meta.url);
+  return (require('@angular/build/package.json') as { version: string }).version;
 }
