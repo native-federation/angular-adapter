@@ -22,8 +22,6 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     fs.writeFileSync(file, content);
   };
 
-  const files = (...artifacts: string[]) => ({ artifacts, shared: [] });
-
   const xlf = `<?xml version="1.0" encoding="UTF-8" ?>
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
   <file source-language="en" target-language="de" datatype="plaintext" original="ng2.template">
@@ -52,7 +50,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
 
     const i18n: I18nConfig = { sourceLocale: 'en', locales: { de: translation } };
     // core reports every file it wrote, chunks of non-dense bundles and source maps included
-    const federationFiles = files('cmp.js', 'chunk.js', 'chunk.css', 'chunk.js.map');
+    const federationFiles = ['cmp.js', 'chunk.js', 'chunk.css', 'chunk.js.map'];
 
     translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, workspaceRoot);
 
@@ -76,7 +74,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     write(path.join(browser, 'en', 'cmp.js'), 'export const t = $localize`:@@greeting:Hello`;');
 
     const i18n: I18nConfig = { sourceLocale: 'en', locales: { de: translation } };
-    const federationFiles = files('cmp.js');
+    const federationFiles = ['cmp.js'];
 
     translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, workspaceRoot);
 
@@ -99,7 +97,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     write(path.join(browser, 'en', 'cmp.js'), 'export const t = $localize`:@@greeting:Hello`;');
 
     const i18n: I18nConfig = { sourceLocale: 'en', locales: {} };
-    const federationFiles = files('cmp.js');
+    const federationFiles = ['cmp.js'];
 
     translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, workspaceRoot);
 
@@ -121,8 +119,8 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
 
     const i18n: I18nConfig = { sourceLocale: 'en', locales: { de: translation } };
 
-    translateFederationArtifacts(i18n, ['de'], 'dist/browser', files('cmp.js'), workspaceRoot);
-    translateFederationArtifacts(i18n, ['de'], 'dist/browser', files('cmp.js'), workspaceRoot);
+    translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot);
+    translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot);
 
     expect(fs.readFileSync(path.join(browser, 'de', 'cmp.js'), 'utf8')).toContain('Hallo');
     expect(fs.readFileSync(path.join(browser, 'en', 'cmp.js'), 'utf8')).toBe(raw);
@@ -139,11 +137,11 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     const i18n: I18nConfig = { sourceLocale: 'en', locales: {} };
     const read = (name: string) => fs.readFileSync(path.join(browser, 'en', name), 'utf8');
 
-    translateFederationArtifacts(i18n, ['en'], 'dist/browser', files('cmp.js'), workspaceRoot);
+    translateFederationArtifacts(i18n, ['en'], 'dist/browser', ['cmp.js'], workspaceRoot);
     const firstCmp = read('cmp.js');
     const firstRemoteEntry = read('remoteEntry.json');
 
-    translateFederationArtifacts(i18n, ['en'], 'dist/browser', files('cmp.js'), workspaceRoot);
+    translateFederationArtifacts(i18n, ['en'], 'dist/browser', ['cmp.js'], workspaceRoot);
 
     expect(firstCmp).not.toContain('$localize');
     expect(read('cmp.js')).toBe(firstCmp);
@@ -168,7 +166,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
       const { i18n } = setup();
 
       expect(() =>
-        translateFederationArtifacts(i18n, ['de'], 'dist/browser', files('cmp.js'), workspaceRoot, {
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot, {
           missingTranslation: 'error',
         })
       ).toThrow(/No translation found for "farewell"/);
@@ -177,30 +175,11 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     it('falls back to the source text when i18nMissingTranslation is "ignore"', () => {
       const { browser, i18n } = setup();
 
-      translateFederationArtifacts(i18n, ['de'], 'dist/browser', files('cmp.js'), workspaceRoot, {
+      translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot, {
         missingTranslation: 'ignore',
       });
 
       expect(fs.readFileSync(path.join(browser, 'de', 'cmp.js'), 'utf8')).toContain('Bye');
-    });
-
-    // a shared package bundle can hold messages the app never uses, so they are not in the xlf
-    it('only warns about a shared bundle when i18nMissingTranslation is "error"', () => {
-      const { browser, i18n } = setup();
-      write(path.join(browser, 'en', 'cmp.js'), 'export const t = $localize`:@@greeting:Hello`;');
-      write(path.join(browser, 'en', 'lib.js'), 'export const l = $localize`:@@farewell:Bye`;');
-
-      translateFederationArtifacts(
-        i18n,
-        ['de'],
-        'dist/browser',
-        { artifacts: ['cmp.js'], shared: ['lib.js'] },
-        workspaceRoot,
-        { missingTranslation: 'error' }
-      );
-
-      expect(fs.readFileSync(path.join(browser, 'de', 'cmp.js'), 'utf8')).toContain('Hallo');
-      expect(fs.readFileSync(path.join(browser, 'de', 'lib.js'), 'utf8')).toContain('Bye');
     });
 
     it('leaves the locale manifest alone when translating fails', () => {
@@ -209,7 +188,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
       write(path.join(browser, 'de', 'remoteEntry.json'), '{"name":"previous"}');
 
       expect(() =>
-        translateFederationArtifacts(i18n, ['de'], 'dist/browser', files('cmp.js'), workspaceRoot, {
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot, {
           missingTranslation: 'error',
         })
       ).toThrow();
@@ -228,7 +207,7 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
 
     const i18n: I18nConfig = { sourceLocale: 'en', locales: { de: translation } };
     expect(() =>
-      translateFederationArtifacts(i18n, true, 'dist/browser', files('missing.js'), workspaceRoot)
+      translateFederationArtifacts(i18n, true, 'dist/browser', ['missing.js'], workspaceRoot)
     ).toThrow(/ENOENT/);
   });
 });

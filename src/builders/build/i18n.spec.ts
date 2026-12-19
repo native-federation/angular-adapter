@@ -5,7 +5,6 @@ import { logger } from '@softarc/native-federation/internal';
 import type { BuilderContext } from '@angular-devkit/architect';
 
 import {
-  getFederationFiles,
   getI18nConfig,
   getLocaleSubPath,
   getSourceLocaleCode,
@@ -36,7 +35,7 @@ const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => undefined);
 const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-const federationFiles = { artifacts: ['cmp.js', 'chunk1.js'], shared: ['dep1.js'] };
+const federationFiles = ['dep1.js', 'cmp.js', 'chunk1.js'];
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -314,42 +313,6 @@ describe('translateFederationArtifacts', () => {
     expect(localizeArgs()).not.toContain('-d');
   });
 
-  describe('with i18nMissingTranslation "error"', () => {
-    const run = () =>
-      translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws', {
-        missingTranslation: 'error',
-        duplicateTranslation: 'error',
-      });
-
-    it('translates the shared bundles in a second run that only warns', () => {
-      run();
-
-      expect(execFileSync).toHaveBeenCalledTimes(2);
-      expect(posix(valueAfter(localizeArgs(0), '-r'))).toBe('/tmp/nf-i18n-x/.input');
-      expect(valueAfter(localizeArgs(0), '-m')).toBe('error');
-      expect(posix(valueAfter(localizeArgs(1), '-r'))).toBe('/tmp/nf-i18n-x/.input-shared');
-      expect(valueAfter(localizeArgs(1), '-m')).toBe('warning');
-      // duplicates are about the translation files, which both runs read
-      expect(valueAfter(localizeArgs(1), '-d')).toBe('error');
-      expect(stagedFiles('.input-shared').map(([, to]) => to)).toEqual([
-        '/tmp/nf-i18n-x/.input-shared/dep1.js',
-      ]);
-    });
-
-    it('skips the shared run when nothing is shared', () => {
-      translateFederationArtifacts(
-        i18n,
-        ['de'],
-        'dist/browser',
-        { artifacts: ['cmp.js'], shared: [] },
-        '/ws',
-        { missingTranslation: 'error' }
-      );
-
-      expect(execFileSync).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe('diagnostics', () => {
     const withLog = (log: string) =>
       vi
@@ -391,14 +354,37 @@ describe('translateFederationArtifacts', () => {
       ).toThrow([...errors.slice(0, 10), '...and 2 more'].join('\n'));
       expect(errorSpy).toHaveBeenCalledWith(errors.join('\n'));
     });
+
+    // the builder exits on a failed first translation without logging, so the cause must be logged here
+    it('logs an error from outside the CLI run once', () => {
+      vi.mocked(fs.copyFileSync).mockImplementationOnce(() => {
+        throw new Error('ENOENT: cmp.js');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow('ENOENT: cmp.js');
+      expect(errorSpy.mock.calls).toEqual([['ENOENT: cmp.js']]);
+    });
+
+    it('logs the CLI errors once', () => {
+      withLog('error: No translation found for "b" ("B").');
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow();
+      expect(errorSpy.mock.calls).toEqual([['error: No translation found for "b" ("B").']]);
+    });
   });
 
-  function stagedFiles(input = '.input') {
-    return vi
+  const stagedFiles = () =>
+    vi
       .mocked(fs.copyFileSync)
-      .mock.calls.filter(([, to]) => posix(String(to)).startsWith(`/tmp/nf-i18n-x/${input}/`))
+      .mock.calls.filter(([, to]) => posix(String(to)).startsWith('/tmp/nf-i18n-x/.input/'))
       .map(([from, to]) => [posix(String(from)), posix(String(to))]);
-  }
 
   it('stages the federation output files from the source locale folder', () => {
     translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, '/ws');
@@ -415,13 +401,7 @@ describe('translateFederationArtifacts', () => {
 
   it('runs localize-translate once, however many files there are', () => {
     const manyFiles = Array.from({ length: 1000 }, (_, i) => `chunk-${i}-${'x'.repeat(40)}.js`);
-    translateFederationArtifacts(
-      i18n,
-      true,
-      'dist/browser',
-      { artifacts: [...manyFiles, manyFiles[0]!], shared: [] },
-      '/ws'
-    );
+    translateFederationArtifacts(i18n, true, 'dist/browser', [...manyFiles, manyFiles[0]!], '/ws');
 
     expect(execFileSync).toHaveBeenCalledTimes(1);
     expect(valueAfter(localizeArgs(), '-s')).toBe('**/*');
@@ -558,20 +538,6 @@ describe('translateFederationArtifacts', () => {
       expect.stringMatching(/[\\/]de[\\/]remoteEntry\.json$/)
     );
     expect(fs.rmSync).toHaveBeenCalledWith('/tmp/nf-i18n-x', { recursive: true, force: true });
-  });
-});
-
-describe('getFederationFiles', () => {
-  it('splits the artifacts from the shared bundles, listing each file once', () => {
-    const files = getFederationFiles({
-      artifactFiles: [{ fileName: 'cmp.js' }, { fileName: 'mapped.js' }],
-      externalFiles: {
-        browser: [{ fileName: 'dep.js' }, { fileName: 'mapped.js' }],
-        node: [{ fileName: 'dep.js' }],
-      },
-    });
-
-    expect(files).toEqual({ artifacts: ['cmp.js', 'mapped.js'], shared: ['dep.js'] });
   });
 });
 

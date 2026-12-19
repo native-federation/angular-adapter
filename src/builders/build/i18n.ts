@@ -32,11 +32,6 @@ type SourceLocaleObject = {
 
 type TranslationDiagnostic = 'error' | 'warning' | 'ignore';
 
-export type FederationFiles = {
-  artifacts: string[];
-  shared: string[];
-};
-
 export type TranslationOptions = {
   missingTranslation?: TranslationDiagnostic;
   duplicateTranslation?: TranslationDiagnostic;
@@ -69,11 +64,25 @@ export function getLocaleSubPath(i18n: I18nConfig, locale: string): string {
   return locale;
 }
 
+// Logs every error it throws, so a caller that exits on failure does not lose the cause
 export function translateFederationArtifacts(
+  ...args: Parameters<typeof translate>
+): ReturnType<typeof translate> {
+  try {
+    return translate(...args);
+  } catch (error) {
+    if (!(error instanceof TranslationError)) {
+      logger.error((error as Error)?.message ?? 'Translating the artifacts failed');
+    }
+    throw error;
+  }
+}
+
+function translate(
   i18n: I18nConfig,
   localize: boolean | string[],
   outputPath: string,
-  federationFiles: FederationFiles,
+  federationFiles: string[],
   workspaceRoot: string,
   { missingTranslation, duplicateTranslation }: TranslationOptions = {}
 ) {
@@ -112,37 +121,31 @@ export function translateFederationArtifacts(
 
   const localizeTranslate = resolveLocalizeTranslate(workspaceRoot);
 
-  const passes = translationPasses(federationFiles, missingTranslation).map(
-    ({ input, files, missingTranslation }) => {
-      const inputPath = path.join(stagingPath, input);
-      const args = [
-        localizeTranslate,
-        '-r',
-        inputPath,
-        '-s',
-        '**/*',
-        '-t',
-        ...translationFiles,
-        '-o',
-        translationOutPath,
-        ...(missingTranslation ? ['-m', missingTranslation] : []),
-        ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
-        ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
-        // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
-        ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
-      ];
-      return { files, inputPath, args };
-    }
-  );
+  const inputPath = path.join(stagingPath, '.input');
+
+  const args = [
+    localizeTranslate,
+    '-r',
+    inputPath,
+    '-s',
+    '**/*',
+    '-t',
+    ...translationFiles,
+    '-o',
+    translationOutPath,
+    ...(missingTranslation ? ['-m', missingTranslation] : []),
+    ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
+    ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
+    // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
+    ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
+  ];
 
   try {
-    for (const { files, inputPath, args } of passes) {
-      // An exhaustive list, not `*.js`: on a watch rebuild the source locale folder also holds Angular's output
-      stageFiles(files, sourceLocalePath, inputPath);
+    // An exhaustive list, not `*.js`: on a watch rebuild the source locale folder also holds Angular's output
+    stageFiles(federationFiles, sourceLocalePath, inputPath);
 
-      logger.debug('Running: ' + [process.execPath, ...args].join(' '));
-      execCommand(process.execPath, args, workspaceRoot, path.join(stagingPath, 'localize.log'));
-    }
+    logger.debug('Running: ' + [process.execPath, ...args].join(' '));
+    execCommand(process.execPath, args, workspaceRoot, path.join(stagingPath, 'localize.log'));
 
     // Only once translating succeeded: a manifest naming chunks the locale folder lacks breaks the remote
     const targetPaths = targetLocales.map(localePath);
@@ -163,37 +166,6 @@ export function translateFederationArtifacts(
   } finally {
     fs.rmSync(stagingPath, { recursive: true, force: true });
   }
-}
-
-// Shared bundles hold whole packages, so they can contain messages that Angular's tree-shaken build
-// and extract-i18n never see: a missing one there is no reason to fail the build.
-function translationPasses(
-  { artifacts, shared }: FederationFiles,
-  missingTranslation: TranslationDiagnostic | undefined
-) {
-  const sharedMissingTranslation = missingTranslation === 'error' ? 'warning' : missingTranslation;
-  const passes =
-    sharedMissingTranslation === missingTranslation
-      ? [{ input: '.input', files: [...shared, ...artifacts], missingTranslation }]
-      : [
-          { input: '.input', files: artifacts, missingTranslation },
-          { input: '.input-shared', files: shared, missingTranslation: sharedMissingTranslation },
-        ];
-  return passes.filter(pass => pass.files.length > 0);
-}
-
-export function getFederationFiles(cache: {
-  artifactFiles?: { fileName: string }[];
-  externalFiles?: Record<string, { fileName: string }[]>;
-}): FederationFiles {
-  const artifacts = new Set((cache.artifactFiles ?? []).map(f => f.fileName));
-  const shared = new Set(
-    Object.values(cache.externalFiles ?? {})
-      .flat()
-      .map(f => f.fileName)
-      .filter(fileName => !artifacts.has(fileName))
-  );
-  return { artifacts: [...artifacts], shared: [...shared] };
 }
 
 // Run the CLI script with node directly: .bin/localize-translate is a shell script on POSIX and a
@@ -243,8 +215,11 @@ function execCommand(file: string, args: string[], cwd: string, logPath: string)
   // Swallowing this would let the build succeed and ship locales without their federation files
   const message = errors.length > 0 ? summarize(errors) : (failure as Error).message;
   logger.error(errors.length > 0 ? errors.join('\n') : message);
-  throw new Error(message, { cause: failure });
+  throw new TranslationError(message, { cause: failure });
 }
+
+// Already logged in full by execCommand
+class TranslationError extends Error {}
 
 // The thrown message reaches the dev server's error overlay
 function summarize(errors: string[], max = 10) {

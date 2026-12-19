@@ -33,6 +33,7 @@ import {
 } from "@softarc/native-federation";
 import {
   AbortedError,
+  collectOutputFiles,
   createNfWatcher,
   linkedSharedDirs,
   logger,
@@ -68,7 +69,6 @@ import {
   getI18nConfig,
   getSourceLocaleCode,
   getLocaleSubPath,
-  getFederationFiles,
   translateFederationArtifacts,
   type TranslationOptions,
 } from "./i18n.js";
@@ -497,7 +497,7 @@ export async function* runBuilder(
         i18n,
         localeFilter,
         path.join(outputOptions.base, outputOptions.browser),
-        getFederationFiles(normalized.options.federationCache),
+        collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
         context.workspaceRoot,
         translationOptions,
       );
@@ -604,7 +604,7 @@ export async function* runBuilder(
           i18n,
           localeFilter,
           path.join(outputOptions.base, outputOptions.browser),
-          getFederationFiles(normalized.options.federationCache),
+          collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
           context.workspaceRoot,
           translationOptions,
         );
