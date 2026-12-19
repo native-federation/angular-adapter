@@ -33,6 +33,7 @@ import { checkForInvalidImports } from '../../utils/check-for-invalid-imports.js
 import { warnFlatExternals } from '../../utils/warn-flat-externals.js';
 import { federationSourceFiles } from '../../utils/federation-source-files.js';
 import { resolveCachePath, resolveCompilerCacheDir } from '../../utils/resolve-cache-path.js';
+import { exitWhenRunEnds } from '../../utils/exit-when-run-ends.js';
 
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
@@ -261,29 +262,11 @@ export async function* runRemoteBuilder(
   }
 }
 
-// Angular's Sass compiler process keeps Node alive after a one-shot build; only Angular's own
-// builders can shut it down (shutdownSassWorkerPool isn't in @angular/build/private), so the CLI
-// entry exits like the build builder. Kept out of runRemoteBuilder, which ./internal exports.
-async function* runRemoteBuilderAndExit(
+function runRemoteBuilderAndExit(
   nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
   context: BuilderContext
 ): AsyncIterable<BuilderOutput> {
-  let success = false;
-  let ended = false;
-  try {
-    for await (const output of runRemoteBuilder(nfBuilderOptions, context)) {
-      success = output.success;
-      yield output;
-    }
-    ended = true;
-  } catch (error) {
-    success = false;
-    ended = true;
-    throw error;
-  } finally {
-    // A caller that stops the run early (watch mode) keeps its process.
-    if (ended) setTimeout(() => process.exit(success ? 0 : 1), 500).unref();
-  }
+  return exitWhenRunEnds(runRemoteBuilder(nfBuilderOptions, context));
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

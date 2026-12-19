@@ -50,6 +50,7 @@ import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.
 import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
 import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
+import { exitWhenRunEnds } from "./../../utils/exit-when-run-ends.js";
 import {
   resolveCachePath,
   resolveCompilerCacheDir,
@@ -462,6 +463,15 @@ export async function* runBuilder(
     ]);
   }
 
+  const disposeBuild = async (): Promise<void> => {
+    await adapter.dispose();
+    await nfWatcher?.close();
+
+    if (isLocalDevelopment) {
+      federationBuildNotifier.stopEventServer();
+    }
+  };
+
   if (fs.existsSync(federationOutputPath)) {
     fs.rmSync(federationOutputPath, { recursive: true });
   }
@@ -478,7 +488,9 @@ export async function* runBuilder(
     );
   } catch (e) {
     logger.error((e as Error)?.message ?? "Building the artifacts failed");
-    process.exit(1);
+    await disposeBuild();
+    yield { success: false };
+    return;
   }
 
   // Each compiler plugin's onDispose resets Angular's shared TS compilation state before the
@@ -733,15 +745,7 @@ export async function* runBuilder(
     }
   } finally {
     rebuildQueue.dispose();
-    await adapter.dispose();
-    await nfWatcher?.close();
-
-    if (isLocalDevelopment) {
-      federationBuildNotifier.stopEventServer();
-    }
-
-    // TODO: fix retry issue from #106
-    setTimeout(() => process.exit(ngBuildStatus.success ? 0 : 1), 500).unref();
+    await disposeBuild();
   }
 
   yield ngBuildStatus;
@@ -814,5 +818,12 @@ function transformIndexHtml(
     Promise.resolve(updateScriptTags(content, nfOptions));
 }
 
+function runBuilderAndExit(
+  nfBuilderOptions: NfBuilderSchema & NfInternalOptions,
+  context: BuilderContext,
+): AsyncIterable<BuilderOutput> {
+  return exitWhenRunEnds(runBuilder(nfBuilderOptions, context));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default createBuilder(runBuilder) as any;
+export default createBuilder(runBuilderAndExit) as any;
