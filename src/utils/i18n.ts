@@ -30,6 +30,13 @@ type SourceLocaleObject = {
   subPath?: string;
 };
 
+type TranslationDiagnostic = 'error' | 'warning' | 'ignore';
+
+export type TranslationOptions = {
+  missingTranslation?: TranslationDiagnostic;
+  duplicateTranslation?: TranslationDiagnostic;
+};
+
 export async function getI18nConfig(context: BuilderContext): Promise<I18nConfig | undefined> {
   const workspaceConfig = (await context.getProjectMetadata(
     context.target?.project || ''
@@ -57,12 +64,27 @@ export function getLocaleSubPath(i18n: I18nConfig, locale: string): string {
   return locale;
 }
 
+// Logs every error it throws, so a caller that exits on failure does not lose the cause
 export function translateFederationArtifacts(
+  ...args: Parameters<typeof translate>
+): ReturnType<typeof translate> {
+  try {
+    return translate(...args);
+  } catch (error) {
+    if (!(error instanceof TranslationError)) {
+      logger.error((error as Error)?.message ?? 'Translating the artifacts failed');
+    }
+    throw error;
+  }
+}
+
+function translate(
   i18n: I18nConfig,
   localize: boolean | string[],
   outputPath: string,
   federationFiles: string[],
-  workspaceRoot: string
+  workspaceRoot: string,
+  { missingTranslation, duplicateTranslation }: TranslationOptions = {}
 ) {
   outputPath = path.resolve(workspaceRoot, outputPath);
   const sourceLocale = getSourceLocaleCode(i18n);
@@ -111,21 +133,25 @@ export function translateFederationArtifacts(
     ...translationFiles,
     '-o',
     translationOutPath,
+    ...(missingTranslation ? ['-m', missingTranslation] : []),
+    ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
     ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
     // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
     ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
   ];
-
-  const targetPaths = targetLocales.map(localePath);
-  ensureDistFolders(targetPaths);
-  copyRemoteEntry(targetPaths, sourceLocalePath);
 
   try {
     // An exhaustive list, not `*.js`: on a watch rebuild the source locale folder also holds Angular's output
     stageFiles(federationFiles, sourceLocalePath, inputPath);
 
     logger.debug('Running: ' + [process.execPath, ...args].join(' '));
-    execCommand(process.execPath, args, workspaceRoot, 'Successfully translated');
+    execCommand(process.execPath, args, workspaceRoot, path.join(stagingPath, 'localize.log'));
+
+    // Only once translating succeeded: a manifest naming chunks the locale folder lacks breaks the remote
+    const targetPaths = targetLocales.map(localePath);
+    ensureDistFolders(targetPaths);
+    copyRemoteEntry(targetPaths, sourceLocalePath);
+
     const translatedPaths: string[] = [];
     for (const locale of new Set([sourceLocale, ...targetLocales])) {
       const staged = path.join(stagingPath, locale);
@@ -158,17 +184,53 @@ function resolveLocalizeTranslate(workspaceRoot: string): string {
   return path.resolve(path.dirname(packageJsonPath), bin['localize-translate']!);
 }
 
-function execCommand(file: string, args: string[], cwd: string, defaultSuccessInfo: string) {
+// stderr goes to a file, not a pipe: a buffered pipe overflows maxBuffer (ENOBUFS) with many warnings,
+// and the CLI exits right after writing them, which drops what a slow pipe has not taken yet
+function execCommand(file: string, args: string[], cwd: string, logPath: string) {
+  const log = fs.openSync(logPath, 'w');
+  let failure: unknown;
   try {
     // translation file paths from angular.json are workspace-relative
-    const output = execFileSync(file, args, { cwd });
-    logger.info(output.toString() || defaultSuccessInfo);
+    execFileSync(file, args, { cwd, stdio: ['ignore', 'ignore', log] });
   } catch (error) {
-    logger.error((error as Error).message!);
-    // Swallowing this leaves the non-source locale folders without their federation files
-    // (only remoteEntry.json is copied), so the build would succeed and ship broken locales.
-    throw error;
+    failure = error;
+  } finally {
+    fs.closeSync(log);
   }
+
+  const warnings: string[] = [];
+  const output: string[] = [];
+  for (const line of String(fs.readFileSync(logPath, 'utf8')).split(/\r?\n/)) {
+    if (line) (/^warning:/i.test(line) ? warnings : output).push(line);
+  }
+  if (warnings.length > 0) {
+    logger.warn(warnings.join('\n'));
+  }
+
+  if (!failure) {
+    if (output.length > 0) {
+      logger.warn(output.join('\n'));
+    }
+    logger.info('Successfully translated');
+    return;
+  }
+
+  // Swallowing this would let the build succeed and ship locales without their federation files
+  const message = output.length > 0 ? summarize(output) : (failure as Error).message;
+  logger.error(output.length > 0 ? output.join('\n') : message);
+  throw new TranslationError(message, { cause: failure });
+}
+
+// Already logged in full by execCommand
+class TranslationError extends Error {}
+
+// The thrown message reaches the dev server's error overlay. A crash of the CLI prints the source
+// line of the throw before its message, and a stack after it: keep only the message.
+function summarize(output: string[], max = 10) {
+  const start = output.findIndex(line => /^\w*error:/i.test(line));
+  const lines = output.slice(Math.max(start, 0)).filter(line => !/^\s+at /.test(line));
+  const more = lines.length - max;
+  return [...lines.slice(0, max), ...(more > 0 ? [`...and ${more} more`] : [])].join('\n');
 }
 
 function refreshIntegrity(localePaths: string[]) {

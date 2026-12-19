@@ -112,4 +112,65 @@ describe('initFederation', () => {
     expect(mockUseShimImportMap).toHaveBeenCalledWith({ shimMode: true });
     expect(mockUseDefaultImportMap).not.toHaveBeenCalled();
   });
+
+  // The orchestrator applies hostRemoteEntry.cacheTag to the host only;
+  // profile.cacheTag reaches every remote (native-federation/orchestrator#173).
+  it('applies cacheTag to the host and to every remote via the profile', async () => {
+    mockInitFederation.mockReturnValue(Promise.resolve({}));
+    mockUseShimImportMap.mockReturnValue({});
+    const { initFederation } = await import('./index.js');
+
+    initFederation({}, { cacheTag: 'v1' });
+
+    const options = mockInitFederation.mock.calls[0]![1];
+    expect(options.hostRemoteEntry).toEqual({ url: './remoteEntry.json', cacheTag: 'v1' });
+    expect(options.profile).toEqual({ cacheTag: 'v1' });
+  });
+
+  it('merges cacheTag into a user-provided profile', async () => {
+    mockInitFederation.mockReturnValue(Promise.resolve({}));
+    mockUseShimImportMap.mockReturnValue({});
+    const { initFederation } = await import('./index.js');
+
+    initFederation({}, { cacheTag: 'v1', profile: { latestSharedExternal: true } });
+
+    const options = mockInitFederation.mock.calls[0]![1];
+    expect(options.profile).toEqual({ latestSharedExternal: true, cacheTag: 'v1' });
+  });
+
+  it('keeps an explicit profile.cacheTag over the cacheTag option', async () => {
+    mockInitFederation.mockReturnValue(Promise.resolve({}));
+    mockUseShimImportMap.mockReturnValue({});
+    const { initFederation } = await import('./index.js');
+
+    initFederation({}, { cacheTag: 'v1', profile: { cacheTag: 'remotes-v2' } });
+
+    const options = mockInitFederation.mock.calls[0]![1];
+    expect(options.hostRemoteEntry.cacheTag).toBe('v1');
+    expect(options.profile).toEqual({ cacheTag: 'remotes-v2' });
+  });
+
+  it('passes the profile through untouched without a cacheTag', async () => {
+    mockInitFederation.mockReturnValue(Promise.resolve({}));
+    mockUseShimImportMap.mockReturnValue({});
+    const { initFederation } = await import('./index.js');
+
+    initFederation({}, { profile: { latestSharedExternal: true } });
+    initFederation({}, {});
+
+    expect(mockInitFederation.mock.calls[0]![1].profile).toEqual({ latestSharedExternal: true });
+    expect(mockInitFederation.mock.calls[1]![1].profile).toBeUndefined();
+  });
+
+  it('lets an explicit hostRemoteEntry override the host entry but still tags remotes', async () => {
+    mockInitFederation.mockReturnValue(Promise.resolve({}));
+    mockUseShimImportMap.mockReturnValue({});
+    const { initFederation } = await import('./index.js');
+
+    initFederation({}, { cacheTag: 'v1', hostRemoteEntry: false });
+
+    const options = mockInitFederation.mock.calls[0]![1];
+    expect(options.hostRemoteEntry).toBe(false);
+    expect(options.profile).toEqual({ cacheTag: 'v1' });
+  });
 });

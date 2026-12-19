@@ -62,6 +62,7 @@ import {
   getSourceLocaleCode,
   getLocaleSubPath,
   translateFederationArtifacts,
+  type TranslationOptions,
 } from "../../utils/i18n.js";
 import { updateScriptTags } from "../../utils/update-index-html.js";
 import { withDiskCaseWorkspaceRoot } from "./../../utils/disk-case.js";
@@ -69,7 +70,10 @@ import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.
 import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
 import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
-import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
+import {
+  resolveCachePath,
+  resolveCompilerCacheDir,
+} from "./../../utils/resolve-cache-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
@@ -218,6 +222,7 @@ export async function* runBuilder(
       plugins: nfBuilderOptions.plugins,
       manageTsConfig: declaresTsConfig,
       fallbackEntryPoints: entryPoints,
+      sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
     context,
   );
@@ -244,6 +249,10 @@ export async function* runBuilder(
   const i18n = await getI18nConfig(context);
 
   const localeFilter = getLocaleFilter(ngBuilderOptions, runViteServer);
+  const translationOptions: TranslationOptions = {
+    missingTranslation: ngBuilderOptions.i18nMissingTranslation,
+    duplicateTranslation: ngBuilderOptions.i18nDuplicateTranslation,
+  };
 
   const sourceLocaleSegment = i18n
     ? getLocaleSubPath(i18n, getSourceLocaleCode(i18n))
@@ -266,6 +275,7 @@ export async function* runBuilder(
       );
 
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
+  const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
   const normalized = await normalizeFederationOptions(
     {
@@ -286,7 +296,7 @@ export async function* runBuilder(
       buildNotifications: nfBuilderOptions.buildNotifications,
       cacheExternalArtifacts: nfBuilderOptions.cacheExternalArtifacts !== false,
     },
-    createFederationCache(cachePath, new SourceFileCache(cachePath)),
+    createFederationCache(cachePath, new SourceFileCache(compilerCacheDir)),
   );
 
   // Mapped paths are checked by core's normalizeFederationOptions, which sees the
@@ -490,13 +500,19 @@ export async function* runBuilder(
   if (i18n && localeFilter) {
     const start = process.hrtime();
 
-    translateFederationArtifacts(
-      i18n,
-      localeFilter,
-      path.join(outputOptions.base, outputOptions.browser),
-      collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
-      context.workspaceRoot,
-    );
+    try {
+      translateFederationArtifacts(
+        i18n,
+        localeFilter,
+        path.join(outputOptions.base, outputOptions.browser),
+        collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
+        context.workspaceRoot,
+        translationOptions,
+      );
+    } catch {
+      // translateFederationArtifacts logged the cause; the open watcher would otherwise keep the process alive
+      process.exit(1);
+    }
     logger.measure(start, "To translate the artifacts.");
   }
 
@@ -588,6 +604,7 @@ export async function* runBuilder(
           path.join(outputOptions.base, outputOptions.browser),
           collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
           context.workspaceRoot,
+          translationOptions,
         );
       }
 

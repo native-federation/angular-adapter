@@ -30,10 +30,11 @@ export async function resolveSharedBundleSettings(
   );
   const browsers = getSupportedBrowsers(projectRoot, context.logger as unknown as Console);
   const sourceMaps = normalizeSourceMaps(builderOptions.sourceMap!);
+  const emitsMaps = builderOptions.sharedPackagesSourceMap !== false && !!sourceMaps.scripts;
 
   return {
     target: transformSupportedBrowsersToTargets(browsers),
-    sourcemap: !!sourceMaps.scripts && (sourceMaps.hidden ? 'external' : true),
+    sourcemap: emitsMaps && (sourceMaps.hidden ? 'external' : true),
     loader: builderOptions.loader,
     define: builderOptions.define,
     script: resolveScriptSettings(builderOptions),

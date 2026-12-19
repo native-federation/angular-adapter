@@ -24,6 +24,7 @@ export interface NfBuilderSchema extends JsonObject {
   entryPoints?: string[];
   cacheExternalArtifacts?: boolean;
   cachePath?: string;
+  sharedPackagesSourceMap?: boolean;
 }
 
 export type NfInternalOptions = {
@@ -40,4 +41,6 @@ export type NfInternalOptions = {
    * own — core's reachability entry points, which default to the project's main.ts.
    */
   fallbackEntryPoints?: string[];
+
+  sharedPackagesSourceMap?: boolean;
 };

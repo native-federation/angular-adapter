@@ -33,6 +33,7 @@ const posix = (p: string | undefined) => p?.replace(/^[A-Za-z]:/, '').replaceAll
 const infoSpy = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
 const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => undefined);
 const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
 const federationFiles = ['dep1.js', 'cmp.js', 'chunk1.js'];
 
@@ -44,6 +45,7 @@ afterAll(() => {
   infoSpy.mockRestore();
   debugSpy.mockRestore();
   errorSpy.mockRestore();
+  warnSpy.mockRestore();
 });
 
 describe('getI18nConfig', () => {
@@ -81,11 +83,14 @@ describe('translateFederationArtifacts', () => {
   };
 
   beforeEach(() => {
-    vi.mocked(execFileSync).mockReturnValue(Buffer.from('translated ok'));
+    vi.mocked(execFileSync).mockReturnValue(Buffer.from(''));
+    vi.mocked(fs.openSync).mockReturnValue(42);
     vi.mocked(fs.mkdtempSync).mockReturnValue('/tmp/nf-i18n-x');
     vi.mocked(fs.existsSync).mockReturnValue(true);
-    // an existing remoteEntry.json without integrity hashes
-    vi.mocked(fs.readFileSync).mockReturnValue('{}');
+    // an existing remoteEntry.json without integrity hashes, and a CLI run without diagnostics
+    vi.mocked(fs.readFileSync).mockImplementation(file =>
+      String(file).endsWith('localize.log') ? '' : '{}'
+    );
   });
 
   it('does nothing when no configured locale matches the requested ones', async () => {
@@ -292,6 +297,120 @@ describe('translateFederationArtifacts', () => {
     ]);
   });
 
+  it('forwards i18nMissingTranslation and i18nDuplicateTranslation', () => {
+    translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, '/ws', {
+      missingTranslation: 'ignore',
+      duplicateTranslation: 'error',
+    });
+
+    expect(valueAfter(localizeArgs(), '-m')).toBe('ignore');
+    expect(valueAfter(localizeArgs(), '-d')).toBe('error');
+  });
+
+  // the CLI then falls back to its own default, 'warning', which is Angular's default too
+  it('leaves the diagnostic flags out when the options are not set', () => {
+    translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, '/ws');
+
+    expect(localizeArgs()).not.toContain('-m');
+    expect(localizeArgs()).not.toContain('-d');
+  });
+
+  describe('diagnostics', () => {
+    const withLog = (log: string) =>
+      vi
+        .mocked(fs.readFileSync)
+        .mockImplementation(file => (String(file).endsWith('localize.log') ? log : '{}'));
+
+    it('logs the warnings through the builder logger', () => {
+      withLog('warning: No translation found for "a" ("A").\n');
+
+      translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws');
+
+      expect(warnSpy).toHaveBeenCalledWith('warning: No translation found for "a" ("A").');
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    // the dev server overlay shows the thrown message, not the command line of the failed run
+    it('throws with the errors the CLI reported', () => {
+      withLog('warning: something\nerror: No translation found for "b" ("B").\n');
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed: node cli.js');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow(/^error: No translation found for "b" \("B"\)\.$/);
+      expect(warnSpy).toHaveBeenCalledWith('warning: something');
+      expect(fs.closeSync).toHaveBeenCalledWith(42);
+    });
+
+    it('reports a crash of the CLI by its message, not its stack', () => {
+      withLog(
+        [
+          'file:///ws/node_modules/@angular/localize/tools/bundles/chunk.js:12',
+          '      throw new Error(`The translation file could not be parsed.`);',
+          '            ^',
+          'Error: The translation file "m.de.xlf" could not be parsed.',
+          'ERRORS:',
+          ' - Duplicated translations for message "greeting"',
+          '    at TranslationLoader.loadBundle (file:///ws/chunk.js:1:1)',
+        ].join('\n')
+      );
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow(
+        [
+          'Error: The translation file "m.de.xlf" could not be parsed.',
+          'ERRORS:',
+          ' - Duplicated translations for message "greeting"',
+        ].join('\n')
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the thrown message short but logs every error', () => {
+      const errors = Array.from({ length: 12 }, (_, i) => `error: missing ${i}`);
+      withLog(errors.join('\n'));
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow([...errors.slice(0, 10), '...and 2 more'].join('\n'));
+      expect(errorSpy).toHaveBeenCalledWith(errors.join('\n'));
+    });
+
+    // the builder exits on a failed first translation without logging, so the cause must be logged here
+    it('logs an error from outside the CLI run once', () => {
+      vi.mocked(fs.copyFileSync).mockImplementationOnce(() => {
+        throw new Error('ENOENT: cmp.js');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow('ENOENT: cmp.js');
+      expect(errorSpy.mock.calls).toEqual([['ENOENT: cmp.js']]);
+    });
+
+    it('logs the CLI errors once', () => {
+      withLog('error: No translation found for "b" ("B").');
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow();
+      expect(errorSpy.mock.calls).toEqual([['error: No translation found for "b" ("B").']]);
+    });
+  });
+
   const stagedFiles = () =>
     vi
       .mocked(fs.copyFileSync)
@@ -391,7 +510,8 @@ describe('translateFederationArtifacts', () => {
     const [, args, opts] = vi.mocked(execFileSync).mock.calls[0]!;
     expect(posix(args![0])).toContain('/ws/node_modules/@angular/localize/');
     expect(posix(valueAfter(args!, '-o'))).toBe('/tmp/nf-i18n-x/{{LOCALE}}');
-    expect(opts).toEqual({ cwd: '/ws' });
+    // stderr goes to the log file: a pipe overflows maxBuffer (ENOBUFS) when many translations are missing
+    expect(opts).toEqual({ cwd: '/ws', stdio: ['ignore', 'ignore', 42] });
     expect(fs.mkdirSync).toHaveBeenCalledWith('/ws/dist/browser/de', { recursive: true });
     expect(fs.copyFileSync).toHaveBeenCalledWith(
       '/ws/dist/browser/en/remoteEntry.json',
@@ -443,6 +563,11 @@ describe('translateFederationArtifacts', () => {
 
     expect(errorSpy).toHaveBeenCalledWith('localize boom');
     expect(fs.cpSync).not.toHaveBeenCalled();
+    // the locale keeps its previous manifest instead of one naming chunks it does not have
+    expect(fs.copyFileSync).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringMatching(/[\\/]de[\\/]remoteEntry\.json$/)
+    );
     expect(fs.rmSync).toHaveBeenCalledWith('/tmp/nf-i18n-x', { recursive: true, force: true });
   });
 });
