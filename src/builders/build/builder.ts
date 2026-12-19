@@ -502,7 +502,9 @@ export async function* runBuilder(
         translationOptions,
       );
     } catch {
-      // translateFederationArtifacts logged the cause; the open watcher would otherwise keep the process alive
+      // translateFederationArtifacts logged the cause. Exit, or the open watcher keeps the process
+      // alive; dispose first, or esbuild's service dumps a deadlock trace for the live contexts.
+      await adapter.dispose();
       process.exit(1);
     }
     logger.measure(start, "To translate the artifacts.");
