@@ -40,10 +40,9 @@ export type LoadRemoteModuleOptions<T = any> = {
 
 export type NgOrchestratorOptions = {
   /**
-   * @deprecated Use `hostRemoteEntry` instead and pass the cache tag there:
-   *   ```ts
-   *   hostRemoteEntry: { url: "./remoteEntry.json", cacheTag: "your-cache-tag" }
-   *   ```
+   * Appended as `?cacheTag=<value>` to every `remoteEntry.json` request, the
+   * host's included. `profile.cacheTag` takes precedence for the remotes, and
+   * `hostRemoteEntry.cacheTag` for the host.
    */
   cacheTag?: string;
   /**
@@ -72,7 +71,7 @@ export function initFederation(
   remotesOrManifestUrl?: FederationManifest | string,
   options: NgNFOptions = {},
 ) {
-  const { cacheTag, shimMode, ...nfOpts } = options as Omit<
+  const { cacheTag, shimMode, profile, ...nfOpts } = options as Omit<
     NgNFOptions,
     "cacheTag"
   > & { cacheTag?: string };
@@ -86,6 +85,10 @@ export function initFederation(
     logger: consoleLogger,
     hostRemoteEntry: { url: "./remoteEntry.json", cacheTag },
     ...nfOpts,
+    profile:
+      cacheTag === undefined
+        ? profile
+        : { ...profile, cacheTag: profile?.cacheTag ?? cacheTag },
   });
   if (!firstInitCaptured) {
     firstInitCaptured = true;
