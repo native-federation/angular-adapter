@@ -198,33 +198,39 @@ function execCommand(file: string, args: string[], cwd: string, logPath: string)
     fs.closeSync(log);
   }
 
-  const errors: string[] = [];
   const warnings: string[] = [];
+  const output: string[] = [];
   for (const line of String(fs.readFileSync(logPath, 'utf8')).split(/\r?\n/)) {
-    if (line) (/^error:/i.test(line) ? errors : warnings).push(line);
+    if (line) (/^warning:/i.test(line) ? warnings : output).push(line);
   }
   if (warnings.length > 0) {
     logger.warn(warnings.join('\n'));
   }
 
   if (!failure) {
+    if (output.length > 0) {
+      logger.warn(output.join('\n'));
+    }
     logger.info('Successfully translated');
     return;
   }
 
   // Swallowing this would let the build succeed and ship locales without their federation files
-  const message = errors.length > 0 ? summarize(errors) : (failure as Error).message;
-  logger.error(errors.length > 0 ? errors.join('\n') : message);
+  const message = output.length > 0 ? summarize(output) : (failure as Error).message;
+  logger.error(output.length > 0 ? output.join('\n') : message);
   throw new TranslationError(message, { cause: failure });
 }
 
 // Already logged in full by execCommand
 class TranslationError extends Error {}
 
-// The thrown message reaches the dev server's error overlay
-function summarize(errors: string[], max = 10) {
-  const more = errors.length - max;
-  return [...errors.slice(0, max), ...(more > 0 ? [`...and ${more} more`] : [])].join('\n');
+// The thrown message reaches the dev server's error overlay. A crash of the CLI prints the source
+// line of the throw before its message, and a stack after it: keep only the message.
+function summarize(output: string[], max = 10) {
+  const start = output.findIndex(line => /^\w*error:/i.test(line));
+  const lines = output.slice(Math.max(start, 0)).filter(line => !/^\s+at /.test(line));
+  const more = lines.length - max;
+  return [...lines.slice(0, max), ...(more > 0 ? [`...and ${more} more`] : [])].join('\n');
 }
 
 function refreshIntegrity(localePaths: string[]) {

@@ -87,8 +87,10 @@ describe('translateFederationArtifacts', () => {
     vi.mocked(fs.openSync).mockReturnValue(42);
     vi.mocked(fs.mkdtempSync).mockReturnValue('/tmp/nf-i18n-x');
     vi.mocked(fs.existsSync).mockReturnValue(true);
-    // an existing remoteEntry.json without integrity hashes
-    vi.mocked(fs.readFileSync).mockReturnValue('{}');
+    // an existing remoteEntry.json without integrity hashes, and a CLI run without diagnostics
+    vi.mocked(fs.readFileSync).mockImplementation(file =>
+      String(file).endsWith('localize.log') ? '' : '{}'
+    );
   });
 
   it('does nothing when no configured locale matches the requested ones', async () => {
@@ -340,6 +342,35 @@ describe('translateFederationArtifacts', () => {
       ).toThrow(/^error: No translation found for "b" \("B"\)\.$/);
       expect(warnSpy).toHaveBeenCalledWith('warning: something');
       expect(fs.closeSync).toHaveBeenCalledWith(42);
+    });
+
+    it('reports a crash of the CLI by its message, not its stack', () => {
+      withLog(
+        [
+          'file:///ws/node_modules/@angular/localize/tools/bundles/chunk.js:12',
+          '      throw new Error(`The translation file could not be parsed.`);',
+          '            ^',
+          'Error: The translation file "m.de.xlf" could not be parsed.',
+          'ERRORS:',
+          ' - Duplicated translations for message "greeting"',
+          '    at TranslationLoader.loadBundle (file:///ws/chunk.js:1:1)',
+        ].join('\n')
+      );
+      vi.mocked(execFileSync).mockImplementation(() => {
+        throw new Error('Command failed');
+      });
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws')
+      ).toThrow(
+        [
+          'Error: The translation file "m.de.xlf" could not be parsed.',
+          'ERRORS:',
+          ' - Duplicated translations for message "greeting"',
+        ].join('\n')
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the thrown message short but logs every error', () => {
