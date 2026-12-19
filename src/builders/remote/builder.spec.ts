@@ -64,8 +64,12 @@ vi.mock('./change-watcher.js', async importOriginal => {
       (fakeNfWatcher.changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay)),
   };
 });
+const adapterOptions = vi.hoisted(() => [] as unknown[]);
 vi.mock('../../tools/esbuild/angular-esbuild-adapter.js', () => ({
-  createAngularBuildAdapter: async () => ({ dispose: async () => {} }),
+  createAngularBuildAdapter: async (options: unknown) => {
+    adapterOptions.push(options);
+    return { dispose: async () => {} };
+  },
 }));
 vi.mock('../../utils/disk-case.js', () => ({ withDiskCaseWorkspaceRoot: (c: unknown) => c }));
 vi.mock('../../utils/check-for-invalid-imports.js', () => ({ checkForInvalidImports: () => {} }));
@@ -108,6 +112,26 @@ function startWatch(): AsyncIterator<BuilderOutput> {
   const options = { tsConfig: 'tsconfig.federation.json', watch: true, rebuildDelay: 10 };
   return runRemoteBuilder(options as NfRemoteBuilderSchema, context)[Symbol.asyncIterator]();
 }
+
+describe('runRemoteBuilder adapter options', () => {
+  // #238: nothing type-checks the pass-through, and the adapter reads it from these options.
+  it('passes sharedPackagesSourceMap to the build adapter', async () => {
+    adapterOptions.length = 0;
+    const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
+    const options = {
+      tsConfig: 'tsconfig.federation.json',
+      watch: false,
+      sharedPackagesSourceMap: false,
+    };
+    const builder = runRemoteBuilder(options as NfRemoteBuilderSchema, context)[
+      Symbol.asyncIterator
+    ]();
+    await builder.next();
+    await builder.return?.();
+
+    expect(adapterOptions).toEqual([expect.objectContaining({ sharedPackagesSourceMap: false })]);
+  });
+});
 
 describe('runRemoteBuilder watch loop', () => {
   beforeEach(() => {

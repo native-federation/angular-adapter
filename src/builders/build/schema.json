@@ -85,6 +85,11 @@
       "type": "string",
       "description": "Folder for the federation cache, relative to the workspace root. Defaults to 'node_modules/.cache/native-federation'. Avoid '.angular/cache' (Angular purges it); use e.g. '.angular/nf-cache' and gitignore it."
     },
+    "sharedPackagesSourceMap": {
+      "type": "boolean",
+      "default": true,
+      "description": "Set to false to build the shared bundles (the packages in the federation config's 'shared') without source maps. Exposed modules and shared mappings keep following 'sourceMap'."
+    },
     "buildNotifications": {
       "type": "object",
       "description": "Opt in to build completion notifications. Omitting this option leaves them off; the defaults below only apply once it is present.",

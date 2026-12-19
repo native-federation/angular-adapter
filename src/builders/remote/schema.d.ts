@@ -14,6 +14,7 @@ export interface NfRemoteBuilderSchema extends JsonObject {
   entryPoints?: string[];
   cacheExternalArtifacts?: boolean;
   cachePath?: string;
+  sharedPackagesSourceMap?: boolean;
 
   // Passthroughs to the Angular esbuild pipeline / asset copier.
   assets?: ApplicationBuilderOptions['assets'];

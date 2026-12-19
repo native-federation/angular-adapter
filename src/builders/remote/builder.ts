@@ -87,6 +87,7 @@ export async function* runRemoteBuilder(
       // Required by the schema, so the tsconfig is always the builder's to manage.
       manageTsConfig: true,
       fallbackEntryPoints: entryPoints,
+      sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
     context
   );
