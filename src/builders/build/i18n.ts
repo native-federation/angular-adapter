@@ -32,6 +32,11 @@ type SourceLocaleObject = {
 
 type TranslationDiagnostic = 'error' | 'warning' | 'ignore';
 
+export type FederationFiles = {
+  artifacts: string[];
+  shared: string[];
+};
+
 export type TranslationOptions = {
   missingTranslation?: TranslationDiagnostic;
   duplicateTranslation?: TranslationDiagnostic;
@@ -68,7 +73,7 @@ export function translateFederationArtifacts(
   i18n: I18nConfig,
   localize: boolean | string[],
   outputPath: string,
-  federationFiles: string[],
+  federationFiles: FederationFiles,
   workspaceRoot: string,
   { missingTranslation, duplicateTranslation }: TranslationOptions = {}
 ) {
@@ -107,35 +112,43 @@ export function translateFederationArtifacts(
 
   const localizeTranslate = resolveLocalizeTranslate(workspaceRoot);
 
-  const inputPath = path.join(stagingPath, '.input');
-
-  const args = [
-    localizeTranslate,
-    '-r',
-    inputPath,
-    '-s',
-    '**/*',
-    '-t',
-    ...translationFiles,
-    '-o',
-    translationOutPath,
-    ...(missingTranslation ? ['-m', missingTranslation] : []),
-    ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
-    ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
-    // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
-    ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
-  ];
-
-  const targetPaths = targetLocales.map(localePath);
-  ensureDistFolders(targetPaths);
-  copyRemoteEntry(targetPaths, sourceLocalePath);
+  const passes = translationPasses(federationFiles, missingTranslation).map(
+    ({ input, files, missingTranslation }) => {
+      const inputPath = path.join(stagingPath, input);
+      const args = [
+        localizeTranslate,
+        '-r',
+        inputPath,
+        '-s',
+        '**/*',
+        '-t',
+        ...translationFiles,
+        '-o',
+        translationOutPath,
+        ...(missingTranslation ? ['-m', missingTranslation] : []),
+        ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
+        ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
+        // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
+        ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
+      ];
+      return { files, inputPath, args };
+    }
+  );
 
   try {
-    // An exhaustive list, not `*.js`: on a watch rebuild the source locale folder also holds Angular's output
-    stageFiles(federationFiles, sourceLocalePath, inputPath);
+    for (const { files, inputPath, args } of passes) {
+      // An exhaustive list, not `*.js`: on a watch rebuild the source locale folder also holds Angular's output
+      stageFiles(files, sourceLocalePath, inputPath);
 
-    logger.debug('Running: ' + [process.execPath, ...args].join(' '));
-    execCommand(process.execPath, args, workspaceRoot, 'Successfully translated');
+      logger.debug('Running: ' + [process.execPath, ...args].join(' '));
+      execCommand(process.execPath, args, workspaceRoot, path.join(stagingPath, 'localize.log'));
+    }
+
+    // Only once translating succeeded: a manifest naming chunks the locale folder lacks breaks the remote
+    const targetPaths = targetLocales.map(localePath);
+    ensureDistFolders(targetPaths);
+    copyRemoteEntry(targetPaths, sourceLocalePath);
+
     const translatedPaths: string[] = [];
     for (const locale of new Set([sourceLocale, ...targetLocales])) {
       const staged = path.join(stagingPath, locale);
@@ -150,6 +163,37 @@ export function translateFederationArtifacts(
   } finally {
     fs.rmSync(stagingPath, { recursive: true, force: true });
   }
+}
+
+// Shared bundles hold whole packages, so they can contain messages that Angular's tree-shaken build
+// and extract-i18n never see: a missing one there is no reason to fail the build.
+function translationPasses(
+  { artifacts, shared }: FederationFiles,
+  missingTranslation: TranslationDiagnostic | undefined
+) {
+  const sharedMissingTranslation = missingTranslation === 'error' ? 'warning' : missingTranslation;
+  const passes =
+    sharedMissingTranslation === missingTranslation
+      ? [{ input: '.input', files: [...shared, ...artifacts], missingTranslation }]
+      : [
+          { input: '.input', files: artifacts, missingTranslation },
+          { input: '.input-shared', files: shared, missingTranslation: sharedMissingTranslation },
+        ];
+  return passes.filter(pass => pass.files.length > 0);
+}
+
+export function getFederationFiles(cache: {
+  artifactFiles?: { fileName: string }[];
+  externalFiles?: Record<string, { fileName: string }[]>;
+}): FederationFiles {
+  const artifacts = new Set((cache.artifactFiles ?? []).map(f => f.fileName));
+  const shared = new Set(
+    Object.values(cache.externalFiles ?? {})
+      .flat()
+      .map(f => f.fileName)
+      .filter(fileName => !artifacts.has(fileName))
+  );
+  return { artifacts: [...artifacts], shared: [...shared] };
 }
 
 // Run the CLI script with node directly: .bin/localize-translate is a shell script on POSIX and a
@@ -168,18 +212,44 @@ function resolveLocalizeTranslate(workspaceRoot: string): string {
   return path.resolve(path.dirname(packageJsonPath), bin['localize-translate']!);
 }
 
-function execCommand(file: string, args: string[], cwd: string, defaultSuccessInfo: string) {
+// stderr goes to a file, not a pipe: a buffered pipe overflows maxBuffer (ENOBUFS) with many warnings,
+// and the CLI exits right after writing them, which drops what a slow pipe has not taken yet
+function execCommand(file: string, args: string[], cwd: string, logPath: string) {
+  const log = fs.openSync(logPath, 'w');
+  let failure: unknown;
   try {
-    // translation file paths from angular.json are workspace-relative.
-    // stderr is inherited, not buffered: many missing translation warnings overflow maxBuffer (ENOBUFS)
-    const output = execFileSync(file, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
-    logger.info(output.toString() || defaultSuccessInfo);
+    // translation file paths from angular.json are workspace-relative
+    execFileSync(file, args, { cwd, stdio: ['ignore', 'ignore', log] });
   } catch (error) {
-    logger.error((error as Error).message!);
-    // Swallowing this leaves the non-source locale folders without their federation files
-    // (only remoteEntry.json is copied), so the build would succeed and ship broken locales.
-    throw error;
+    failure = error;
+  } finally {
+    fs.closeSync(log);
   }
+
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  for (const line of String(fs.readFileSync(logPath, 'utf8')).split(/\r?\n/)) {
+    if (line) (/^error:/i.test(line) ? errors : warnings).push(line);
+  }
+  if (warnings.length > 0) {
+    logger.warn(warnings.join('\n'));
+  }
+
+  if (!failure) {
+    logger.info('Successfully translated');
+    return;
+  }
+
+  // Swallowing this would let the build succeed and ship locales without their federation files
+  const message = errors.length > 0 ? summarize(errors) : (failure as Error).message;
+  logger.error(errors.length > 0 ? errors.join('\n') : message);
+  throw new Error(message, { cause: failure });
+}
+
+// The thrown message reaches the dev server's error overlay
+function summarize(errors: string[], max = 10) {
+  const more = errors.length - max;
+  return [...errors.slice(0, max), ...(more > 0 ? [`...and ${more} more`] : [])].join('\n');
 }
 
 function refreshIntegrity(localePaths: string[]) {

@@ -33,7 +33,6 @@ import {
 } from "@softarc/native-federation";
 import {
   AbortedError,
-  collectOutputFiles,
   createNfWatcher,
   linkedSharedDirs,
   logger,
@@ -69,6 +68,7 @@ import {
   getI18nConfig,
   getSourceLocaleCode,
   getLocaleSubPath,
+  getFederationFiles,
   translateFederationArtifacts,
   type TranslationOptions,
 } from "./i18n.js";
@@ -492,14 +492,19 @@ export async function* runBuilder(
   if (i18n && localeFilter) {
     const start = process.hrtime();
 
-    translateFederationArtifacts(
-      i18n,
-      localeFilter,
-      path.join(outputOptions.base, outputOptions.browser),
-      collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
-      context.workspaceRoot,
-      translationOptions,
-    );
+    try {
+      translateFederationArtifacts(
+        i18n,
+        localeFilter,
+        path.join(outputOptions.base, outputOptions.browser),
+        getFederationFiles(normalized.options.federationCache),
+        context.workspaceRoot,
+        translationOptions,
+      );
+    } catch {
+      // translateFederationArtifacts logged the cause; the open watcher would otherwise keep the process alive
+      process.exit(1);
+    }
     logger.measure(start, "To translate the artifacts.");
   }
 
@@ -599,7 +604,7 @@ export async function* runBuilder(
           i18n,
           localeFilter,
           path.join(outputOptions.base, outputOptions.browser),
-          collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
+          getFederationFiles(normalized.options.federationCache),
           context.workspaceRoot,
           translationOptions,
         );
