@@ -181,10 +181,7 @@ export async function* runRemoteBuilder(
       await changeWatcher.waitForChange();
       changeWatcher.resetChangePromise();
 
-      // fs.watch fires multiple events per save (write+rename, plus overlapping
-      // directory and per-file watchers). Redundant events arriving during a
-      // rebuild resolve the next promise, so without this guard the loop runs a
-      // second phantom build with an empty snapshot once the first one finishes.
+      // Every wake should bring a path (#239); skip rather than rewrite unchanged output if not.
       if (changeWatcher.pendingPaths.size === 0) continue;
 
       // The freshly-reset change promise doubles as the interrupt signal: if a
@@ -222,15 +219,14 @@ export async function* runRemoteBuilder(
             changedFiles
           );
 
-          // Clear only what we consumed. Any paths pushed during the build
-          // remain in pendingPaths and will drive the next iteration.
-          for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
-
           syncFederationWatcher();
 
           if (signal?.aborted) {
             throw new AbortedError('[remote-builder] After federation build.');
           }
+
+          // After the abort check: a re-save during the build aborted it, so its path stays (#239).
+          for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
 
           logger.info('Done!');
 

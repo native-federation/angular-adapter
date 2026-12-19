@@ -1,0 +1,207 @@
+import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
+import { rebuildForFederation } from '@softarc/native-federation';
+import { AbortedError } from '@softarc/native-federation/internal';
+import type { Mock } from 'vitest';
+
+import { runRemoteBuilder } from './builder.js';
+import type * as ChangeWatcherModule from './change-watcher.js';
+import type { NfRemoteBuilderSchema } from './schema.js';
+
+// The real change watcher runs, so the specs cover how its debounce and the watch loop
+// fit together (#239). Only core's file watcher is faked: `save` is its onChange, and
+// `fireDebounce` fires the watcher's debounce timer (the only faked timer).
+const fakeNfWatcher = vi.hoisted(() => ({
+  onChange: (_path: string): void => {},
+  changeWatcher: undefined as ChangeWatcherModule.DebouncedChangeWatcher | undefined,
+}));
+const save = (p: string) => fakeNfWatcher.onChange(p);
+const fireDebounce = () => vi.runOnlyPendingTimers();
+const tick = () => new Promise(r => setImmediate(r));
+
+vi.mock('./setup-builder-env-variables.js', () => ({}));
+vi.mock('fs', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  mkdirSync: () => undefined,
+}));
+vi.mock('@angular/build/private', () => ({
+  deleteOutputDir: async () => {},
+  SourceFileCache: class {},
+}));
+vi.mock('@softarc/native-federation', () => ({
+  buildForFederation: async () => {},
+  rebuildForFederation: vi.fn(async () => {}),
+  getExternals: () => [],
+  normalizeFederationOptions: async () => ({
+    config: { shared: {} },
+    options: { federationCache: { bundlerCache: {} } },
+  }),
+  setBuildAdapter: () => {},
+  createFederationCache: () => ({}),
+}));
+vi.mock('@softarc/native-federation/internal', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  logger: { info: () => {}, verbose: () => {}, error: () => {}, measure: () => {} },
+  setLogLevel: () => {},
+  syncNfFileWatcher: () => {},
+  linkedSharedDirs: () => [],
+  sharedMappingDirs: () => [],
+  createNfWatcher: (options: { onChange: (p: string) => void }) => {
+    fakeNfWatcher.onChange = options.onChange;
+    return { addPaths: () => {}, close: async () => {} };
+  },
+}));
+vi.mock('./change-watcher.js', async importOriginal => {
+  const actual = await importOriginal<typeof ChangeWatcherModule>();
+  return {
+    createDebouncedChangeWatcher: (rebuildDelay: number) =>
+      (fakeNfWatcher.changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay)),
+  };
+});
+vi.mock('../../tools/esbuild/angular-esbuild-adapter.js', () => ({
+  createAngularBuildAdapter: async () => ({ dispose: async () => {} }),
+}));
+vi.mock('../../utils/disk-case.js', () => ({ withDiskCaseWorkspaceRoot: (c: unknown) => c }));
+vi.mock('../../utils/check-for-invalid-imports.js', () => ({ checkForInvalidImports: () => {} }));
+vi.mock('../../utils/warn-flat-externals.js', () => ({ warnFlatExternals: () => {} }));
+vi.mock('../../utils/federation-source-files.js', () => ({ federationSourceFiles: () => [] }));
+vi.mock('../../utils/resolve-cache-path.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  resolveCachePath: () => '/cache',
+}));
+vi.mock('./resolve-ng-options.js', () => ({
+  resolveNgBuilderOptions: async () => ({
+    ngBuilderOptions: {},
+    projectRoot: '',
+    projectSourceRoot: '',
+  }),
+}));
+vi.mock('./output-path.js', () => ({ resolveBrowserOutputPath: () => 'dist/remote' }));
+vi.mock('./infer-config-path.js', () => ({ inferFederationConfigPath: () => 'federation.config.js' }));
+vi.mock('./assets.js', () => ({
+  copyAllAssets: async () => {},
+  copyChangedAssets: async () => {},
+  getAssetWatchDirs: () => [],
+  normalizeRemoteAssetEntries: () => [],
+}));
+
+const rebuild = rebuildForFederation as unknown as Mock<
+  (...args: Parameters<typeof rebuildForFederation>) => Promise<unknown>
+>;
+const rebuiltPaths = () => rebuild.mock.calls.map(c => c[3]);
+const signalOf = (args: Parameters<typeof rebuildForFederation>) => args[4] as AbortSignal;
+
+// Polls on real immediates: vi.waitFor would advance the fake clock and fire debounces itself.
+const untilRebuilds = async (n: number) => {
+  for (let i = 0; i < 100 && rebuild.mock.calls.length < n; i++) await tick();
+  expect(rebuild).toHaveBeenCalledTimes(n);
+};
+
+function startWatch(): AsyncIterator<BuilderOutput> {
+  const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
+  const options = { tsConfig: 'tsconfig.federation.json', watch: true, rebuildDelay: 10 };
+  return runRemoteBuilder(options as NfRemoteBuilderSchema, context)[Symbol.asyncIterator]();
+}
+
+describe('runRemoteBuilder watch loop', () => {
+  beforeEach(() => {
+    // The config has no clearMocks, so a call count would carry over from the previous case.
+    vi.clearAllMocks();
+    rebuild.mockReset();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // #239, first path: A is saved again while its rebuild runs, and that rebuild
+  // finishes before the second save's debounce fires. The second save must still
+  // drive a rebuild, as the compiler may have read A before it.
+  it('rebuilds a path saved again during its rebuild', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    rebuild.mockImplementationOnce(async () => {
+      save('/ws/a.html');
+    });
+    save('/ws/a.html');
+    fireDebounce();
+    await builder.next();
+
+    fireDebounce();
+    void builder.next();
+
+    await untilRebuilds(2);
+    expect(rebuiltPaths()).toEqual([['/ws/a.html'], ['/ws/a.html']]);
+    await builder.return?.();
+  });
+
+  // #239, second path: the second save interrupts the rebuild after rebuildForFederation
+  // returned, so the cancelled run reaches the abort check having taken A.
+  it('rebuilds a path whose re-save interrupted the rebuild after bundling', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    rebuild.mockImplementationOnce(async () => {
+      save('/ws/a.html');
+      fireDebounce();
+      await tick();
+    });
+    save('/ws/a.html');
+    fireDebounce();
+    void builder.next();
+
+    await untilRebuilds(2);
+    expect(rebuiltPaths()).toEqual([['/ws/a.html'], ['/ws/a.html']]);
+    await builder.return?.();
+  });
+
+  it('keeps the paths of a rebuild aborted mid-bundle for the next one', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    rebuild.mockImplementationOnce(async () => {
+      save('/ws/b.ts');
+      fireDebounce();
+      await tick();
+      throw new AbortedError('aborted');
+    });
+    save('/ws/a.ts');
+    fireDebounce();
+    await builder.next();
+
+    expect(rebuiltPaths()).toEqual([['/ws/a.ts'], ['/ws/a.ts', '/ws/b.ts']]);
+    expect(fakeNfWatcher.changeWatcher?.pendingPaths.size).toBe(0);
+    await builder.return?.();
+  });
+
+  // B is saved in the abort tail of an interrupted rebuild, so the next rebuild starts
+  // before B's debounce fires, and that debounce interrupts it. The loop must still retry
+  // A, C and B. A first fix for #239 stranded them here: it emptied pendingPaths at the
+  // snapshot while the watcher added B before its debounce fired, so B's wake found
+  // nothing to rebuild and all three waited for an unrelated save.
+  it('keeps every path when a save from an abort tail interrupts the next rebuild', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    rebuild.mockImplementationOnce(async (...args) => {
+      save('/ws/c.ts');
+      fireDebounce();
+      await tick();
+      save('/ws/b.ts');
+      if (signalOf(args).aborted) throw new AbortedError('first');
+    });
+    rebuild.mockImplementationOnce(async (...args) => {
+      fireDebounce();
+      await tick();
+      if (signalOf(args).aborted) throw new AbortedError('second');
+    });
+    save('/ws/a.ts');
+    fireDebounce();
+    void builder.next();
+
+    await untilRebuilds(3);
+    expect(rebuiltPaths()[2]).toEqual(['/ws/a.ts', '/ws/c.ts', '/ws/b.ts']);
+    await builder.return?.();
+  });
+});
