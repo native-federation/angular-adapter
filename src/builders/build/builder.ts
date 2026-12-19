@@ -70,6 +70,7 @@ import {
   getSourceLocaleCode,
   getLocaleSubPath,
   translateFederationArtifacts,
+  type TranslationOptions,
 } from "./i18n.js";
 import { updateScriptTags } from "./update-index-html.js";
 import { createInternalAngularBuilder } from "./internal-angular-builder.js";
@@ -240,6 +241,10 @@ export async function* runBuilder(
   const i18n = await getI18nConfig(context);
 
   const localeFilter = getLocaleFilter(ngBuilderOptions, runViteServer);
+  const translationOptions: TranslationOptions = {
+    missingTranslation: ngBuilderOptions.i18nMissingTranslation,
+    duplicateTranslation: ngBuilderOptions.i18nDuplicateTranslation,
+  };
 
   const sourceLocaleSegment = i18n
     ? getLocaleSubPath(i18n, getSourceLocaleCode(i18n))
@@ -493,6 +498,7 @@ export async function* runBuilder(
       path.join(outputOptions.base, outputOptions.browser),
       collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
       context.workspaceRoot,
+      translationOptions,
     );
     logger.measure(start, "To translate the artifacts.");
   }
@@ -595,6 +601,7 @@ export async function* runBuilder(
           path.join(outputOptions.base, outputOptions.browser),
           collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
           context.workspaceRoot,
+          translationOptions,
         );
       }
 

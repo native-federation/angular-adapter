@@ -151,6 +151,38 @@ describe('translateFederationArtifacts with the real localize-translate CLI', ()
     );
   });
 
+  describe('missing translations', () => {
+    const setup = () => {
+      const browser = path.join(workspaceRoot, 'dist', 'browser');
+      const translation = path.join(workspaceRoot, 'messages.de.xlf');
+      write(translation, xlf);
+      write(path.join(browser, 'en', 'remoteEntry.json'), '{}');
+      // 'farewell' has no trans-unit in the xlf
+      write(path.join(browser, 'en', 'cmp.js'), 'export const t = $localize`:@@farewell:Bye`;');
+      return { browser, i18n: { sourceLocale: 'en', locales: { de: translation } } as I18nConfig };
+    };
+
+    it('fails the run when i18nMissingTranslation is "error"', () => {
+      const { i18n } = setup();
+
+      expect(() =>
+        translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot, {
+          missingTranslation: 'error',
+        })
+      ).toThrow(/Command failed/);
+    });
+
+    it('falls back to the source text when i18nMissingTranslation is "ignore"', () => {
+      const { browser, i18n } = setup();
+
+      translateFederationArtifacts(i18n, ['de'], 'dist/browser', ['cmp.js'], workspaceRoot, {
+        missingTranslation: 'ignore',
+      });
+
+      expect(fs.readFileSync(path.join(browser, 'de', 'cmp.js'), 'utf8')).toContain('Bye');
+    });
+  });
+
   it('fails the build when a listed file is missing', () => {
     const browser = path.join(workspaceRoot, 'dist', 'browser');
     const translation = path.join(workspaceRoot, 'messages.de.xlf');

@@ -30,6 +30,13 @@ type SourceLocaleObject = {
   subPath?: string;
 };
 
+type TranslationDiagnostic = 'error' | 'warning' | 'ignore';
+
+export type TranslationOptions = {
+  missingTranslation?: TranslationDiagnostic;
+  duplicateTranslation?: TranslationDiagnostic;
+};
+
 export async function getI18nConfig(context: BuilderContext): Promise<I18nConfig | undefined> {
   const workspaceConfig = (await context.getProjectMetadata(
     context.target?.project || ''
@@ -62,7 +69,8 @@ export function translateFederationArtifacts(
   localize: boolean | string[],
   outputPath: string,
   federationFiles: string[],
-  workspaceRoot: string
+  workspaceRoot: string,
+  { missingTranslation, duplicateTranslation }: TranslationOptions = {}
 ) {
   outputPath = path.resolve(workspaceRoot, outputPath);
   const sourceLocale = getSourceLocaleCode(i18n);
@@ -111,6 +119,8 @@ export function translateFederationArtifacts(
     ...translationFiles,
     '-o',
     translationOutPath,
+    ...(missingTranslation ? ['-m', missingTranslation] : []),
+    ...(duplicateTranslation ? ['-d', duplicateTranslation] : []),
     ...(targetLocales.length > 0 ? ['--target-locales', ...targetLocales] : []),
     // -l inlines the source folder in place, and a watch rebuild then translates that inlined copy
     ...(inlineSourceLocale ? ['-l', sourceLocale] : []),
@@ -160,8 +170,9 @@ function resolveLocalizeTranslate(workspaceRoot: string): string {
 
 function execCommand(file: string, args: string[], cwd: string, defaultSuccessInfo: string) {
   try {
-    // translation file paths from angular.json are workspace-relative
-    const output = execFileSync(file, args, { cwd });
+    // translation file paths from angular.json are workspace-relative.
+    // stderr is inherited, not buffered: many missing translation warnings overflow maxBuffer (ENOBUFS)
+    const output = execFileSync(file, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
     logger.info(output.toString() || defaultSuccessInfo);
   } catch (error) {
     logger.error((error as Error).message!);

@@ -292,6 +292,24 @@ describe('translateFederationArtifacts', () => {
     ]);
   });
 
+  it('forwards i18nMissingTranslation and i18nDuplicateTranslation', () => {
+    translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, '/ws', {
+      missingTranslation: 'ignore',
+      duplicateTranslation: 'error',
+    });
+
+    expect(valueAfter(localizeArgs(), '-m')).toBe('ignore');
+    expect(valueAfter(localizeArgs(), '-d')).toBe('error');
+  });
+
+  // the CLI then falls back to its own default, 'warning', which is Angular's default too
+  it('leaves the diagnostic flags out when the options are not set', () => {
+    translateFederationArtifacts(i18n, true, 'dist/browser', federationFiles, '/ws');
+
+    expect(localizeArgs()).not.toContain('-m');
+    expect(localizeArgs()).not.toContain('-d');
+  });
+
   const stagedFiles = () =>
     vi
       .mocked(fs.copyFileSync)
@@ -391,7 +409,8 @@ describe('translateFederationArtifacts', () => {
     const [, args, opts] = vi.mocked(execFileSync).mock.calls[0]!;
     expect(posix(args![0])).toContain('/ws/node_modules/@angular/localize/');
     expect(posix(valueAfter(args!, '-o'))).toBe('/tmp/nf-i18n-x/{{LOCALE}}');
-    expect(opts).toEqual({ cwd: '/ws' });
+    // a buffered stderr over maxBuffer fails the build with ENOBUFS when many translations are missing
+    expect(opts).toEqual({ cwd: '/ws', stdio: ['ignore', 'pipe', 'inherit'] });
     expect(fs.mkdirSync).toHaveBeenCalledWith('/ws/dist/browser/de', { recursive: true });
     expect(fs.copyFileSync).toHaveBeenCalledWith(
       '/ws/dist/browser/en/remoteEntry.json',
