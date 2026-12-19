@@ -40,11 +40,9 @@ export type LoadRemoteModuleOptions<T = any> = {
 
 export type NgOrchestratorOptions = {
   /**
-   * @deprecated Pass the cache tag to the orchestrator options instead;
-   *   `profile.cacheTag` applies to every remote's `remoteEntry.json`:
-   *   ```ts
-   *   profile: { cacheTag: "your-cache-tag" }
-   *   ```
+   * Appended as `?cacheTag=<value>` to every `remoteEntry.json` request, the
+   * host's included. `profile.cacheTag` takes precedence for the remotes, and
+   * `hostRemoteEntry.cacheTag` for the host.
    */
   cacheTag?: string;
   /**
