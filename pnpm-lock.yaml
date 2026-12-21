@@ -28,7 +28,7 @@ importers:
         version: 4.14.0
       '@softarc/native-federation-orchestrator':
         specifier: ^4.11.0
-        version: 4.11.0(@softarc/native-federation@4.14.0)
+        version: 4.12.0(@softarc/native-federation@4.14.0)
       es-module-shims:
         specifier: ^2.8.0
         version: 2.8.4
@@ -1653,8 +1653,8 @@ packages:
     peerDependencies:
       typescript: '>=4.8 <7'
 
-  '@softarc/native-federation-orchestrator@4.11.0':
-    resolution: {integrity: sha512-y6YMOHLe0px8SH7jzp5Bb5lT/UkucDz0ochBs3PExxMQLv6UvqIZZoKaTUmcEPq3Jati7STjgz+etv0AfnKsUw==, tarball: https://registry.npmjs.org/@softarc/native-federation-orchestrator/-/native-federation-orchestrator-4.11.0.tgz}
+  '@softarc/native-federation-orchestrator@4.12.0':
+    resolution: {integrity: sha512-S05mrrPvWRKXH98KmIMi18mgKAd3zSg6C42A6lwqyJsmIgO0YBNlTuxnVmxNelU5tcobV4cPCRi1yxO0qTDEcQ==, tarball: https://registry.npmjs.org/@softarc/native-federation-orchestrator/-/native-federation-orchestrator-4.12.0.tgz}
     engines: {node: '>=20.6.0'}
     peerDependencies:
       '@softarc/native-federation': ^4.10.0
@@ -4472,7 +4472,7 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  '@softarc/native-federation-orchestrator@4.11.0(@softarc/native-federation@4.14.0)':
+  '@softarc/native-federation-orchestrator@4.12.0(@softarc/native-federation@4.14.0)':
     dependencies:
       semver: 7.8.6
     optionalDependencies:
