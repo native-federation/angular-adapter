@@ -3,7 +3,7 @@ import { buildApplication } from "@angular/build";
 import { buildForFederation } from "@softarc/native-federation";
 import type { MockInstance } from "vitest";
 
-import { runBuilder } from "./builder.js";
+import runBuilderAndExit, { runBuilder } from "./builder.js";
 import { getI18nConfig, translateFederationArtifacts } from "./i18n.js";
 
 // runBuilder is exported through ./internal, so it has to leave the process to its caller: only
@@ -14,6 +14,11 @@ const adapter = vi.hoisted(() => ({
 }));
 
 vi.mock("./setup-builder-env-variables.js", () => ({}));
+// createBuilder returns its handler, so the default export is runBuilderAndExit itself.
+vi.mock("@angular-devkit/architect", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createBuilder: (handler: unknown) => handler,
+}));
 vi.mock("fs", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   mkdirSync: () => undefined,
@@ -98,10 +103,10 @@ const context = {
   validateOptions: vi.fn(async () => ({ ...appOptions })),
 } as unknown as BuilderContext;
 
-async function runOnce(): Promise<BuilderOutput[]> {
+async function runOnce(run: typeof runBuilder = runBuilder): Promise<BuilderOutput[]> {
   const options = { target: "app:esbuild" } as Parameters<typeof runBuilder>[0];
   const outputs: BuilderOutput[] = [];
-  for await (const output of runBuilder(options, context)) outputs.push(output);
+  for await (const output of run(options, context)) outputs.push(output);
   return outputs;
 }
 
@@ -160,5 +165,17 @@ describe("runBuilder", () => {
     expect(adapter.dispose).toHaveBeenCalledOnce();
     expect(buildApplication).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  // Guards the wiring: createBuilder(runBuilder) would pass every other spec.
+  it("exits 1 from the CLI entry once the run has ended", async () => {
+    vi.mocked(buildForFederation).mockRejectedValueOnce(
+      new Error("Could not resolve ./src/missing.ts"),
+    );
+
+    expect(await runOnce(runBuilderAndExit)).toEqual([{ success: false }]);
+    vi.runAllTimers();
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 });
