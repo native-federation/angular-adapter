@@ -1,11 +1,11 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { createRequire } from 'node:module';
 import * as path from 'path';
-import { rebuildForFederation } from '@softarc/native-federation';
+import { buildForFederation, rebuildForFederation } from '@softarc/native-federation';
 import { AbortedError } from '@softarc/native-federation/internal';
-import type { Mock } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
 
-import { runRemoteBuilder } from './builder.js';
+import runRemoteBuilderAndExit, { runRemoteBuilder } from './builder.js';
 import type * as ChangeWatcherModule from './change-watcher.js';
 import type { NfRemoteBuilderSchema } from './schema.js';
 
@@ -15,12 +15,18 @@ import type { NfRemoteBuilderSchema } from './schema.js';
 const fakeNfWatcher = vi.hoisted(() => ({
   onChange: (_path: string): void => {},
   changeWatcher: undefined as ChangeWatcherModule.DebouncedChangeWatcher | undefined,
+  close: vi.fn(async () => {}),
 }));
 const save = (p: string) => fakeNfWatcher.onChange(p);
 const fireDebounce = () => vi.runOnlyPendingTimers();
 const tick = () => new Promise(r => setImmediate(r));
 
 vi.mock('./setup-builder-env-variables.js', () => ({}));
+// createBuilder returns its handler, so the default export is runRemoteBuilderAndExit itself.
+vi.mock('@angular-devkit/architect', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  createBuilder: (handler: unknown) => handler,
+}));
 vi.mock('fs', async importOriginal => ({
   ...(await importOriginal<object>()),
   mkdirSync: () => undefined,
@@ -35,7 +41,7 @@ vi.mock('@angular/build/private', () => ({
   },
 }));
 vi.mock('@softarc/native-federation', () => ({
-  buildForFederation: async () => {},
+  buildForFederation: vi.fn(async () => {}),
   rebuildForFederation: vi.fn(async () => {}),
   getExternals: () => [],
   normalizeFederationOptions: async () => ({
@@ -54,21 +60,25 @@ vi.mock('@softarc/native-federation/internal', async importOriginal => ({
   sharedMappingDirs: () => [],
   createNfWatcher: (options: { onChange: (p: string) => void }) => {
     fakeNfWatcher.onChange = options.onChange;
-    return { addPaths: () => {}, close: async () => {} };
+    return { addPaths: () => {}, close: fakeNfWatcher.close };
   },
 }));
 vi.mock('./change-watcher.js', async importOriginal => {
   const actual = await importOriginal<typeof ChangeWatcherModule>();
   return {
-    createDebouncedChangeWatcher: (rebuildDelay: number) =>
-      (fakeNfWatcher.changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay)),
+    createDebouncedChangeWatcher: (rebuildDelay: number) => {
+      const changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay);
+      vi.spyOn(changeWatcher, 'dispose');
+      return (fakeNfWatcher.changeWatcher = changeWatcher);
+    },
   };
 });
 const adapterOptions = vi.hoisted(() => [] as unknown[]);
+const adapter = vi.hoisted(() => ({ dispose: vi.fn(async () => {}) }));
 vi.mock('../../tools/esbuild/angular-esbuild-adapter.js', () => ({
   createAngularBuildAdapter: async (options: unknown) => {
     adapterOptions.push(options);
-    return { dispose: async () => {} };
+    return adapter;
   },
 }));
 vi.mock('../../utils/disk-case.js', () => ({ withDiskCaseWorkspaceRoot: (c: unknown) => c }));
@@ -257,5 +267,66 @@ describe('runRemoteBuilder compiler cache', () => {
       version: string;
     };
     expect(sourceFileCacheDirs).toEqual([path.join('/cache', 'ng-cache', version, 'remote')]);
+  });
+});
+
+describe('runRemoteBuilder failed federation build', () => {
+  const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
+  const options = { tsConfig: 'tsconfig.federation.json', watch: false } as NfRemoteBuilderSchema;
+  let exit: MockInstance<typeof process.exit>;
+
+  async function runOnce(run: AsyncIterable<BuilderOutput>): Promise<BuilderOutput[]> {
+    const outputs: BuilderOutput[] = [];
+    for await (const output of run) outputs.push(output);
+    return outputs;
+  }
+
+  const failFederationBuild = () =>
+    vi.mocked(buildForFederation).mockRejectedValueOnce(
+      new Error('Could not resolve ./missing.ts')
+    );
+
+  beforeEach(() => {
+    adapter.dispose.mockClear();
+    fakeNfWatcher.close.mockClear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  });
+
+  afterEach(() => {
+    exit.mockRestore();
+    vi.useRealTimers();
+  });
+
+  // runRemoteBuilder is exported through ./internal, so it leaves the process to its caller (#237).
+  it('reports the failure as a result, after cleaning up', async () => {
+    failFederationBuild();
+
+    expect(await runOnce(runRemoteBuilder(options, context))).toEqual([{ success: false }]);
+    vi.runAllTimers();
+
+    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('ends a watch run and closes its watcher', async () => {
+    failFederationBuild();
+    const watchOptions = { ...options, watch: true, rebuildDelay: 10 };
+
+    expect(await runOnce(runRemoteBuilder(watchOptions, context))).toEqual([{ success: false }]);
+
+    expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
+    expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
+    expect(adapter.dispose).toHaveBeenCalledOnce();
+  });
+
+  // Guards the wiring: createBuilder(runRemoteBuilder) would pass every other spec.
+  it('exits 1 from the CLI entry once the run has ended', async () => {
+    failFederationBuild();
+
+    expect(await runOnce(runRemoteBuilderAndExit(options, context))).toEqual([{ success: false }]);
+    vi.runAllTimers();
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 });

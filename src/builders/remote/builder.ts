@@ -156,15 +156,6 @@ export async function* runRemoteBuilder(
   await deleteOutputDir(context.workspaceRoot, absoluteBrowserOutput);
   mkdirSync(absoluteBrowserOutput, { recursive: true });
 
-  try {
-    await buildForFederation(normalized.config, normalized.options, externals);
-  } catch (e) {
-    logger.error((e as Error)?.message ?? 'Building the artifacts failed');
-    process.exit(1);
-  }
-
-  await copyAllAssets(assetEntries, absoluteBrowserOutput, context.workspaceRoot);
-
   // Watch what the federation compilation actually tracked — where the cache
   // records it depends on the TS compilation path; see federationSourceFiles.
   const syncFederationWatcher = (): void => {
@@ -173,11 +164,20 @@ export async function* runRemoteBuilder(
     syncNfFileWatcher(changeWatcher.watcher, files, linkedDirs);
   };
 
-  syncFederationWatcher();
-
   const rebuildQueue = new RebuildQueue();
 
   try {
+    try {
+      await buildForFederation(normalized.config, normalized.options, externals);
+    } catch (e) {
+      logger.error((e as Error)?.message ?? 'Building the artifacts failed');
+      yield { success: false };
+      return;
+    }
+
+    await copyAllAssets(assetEntries, absoluteBrowserOutput, context.workspaceRoot);
+    syncFederationWatcher();
+
     yield { success: true };
 
     while (nfBuilderOptions.watch && changeWatcher) {
