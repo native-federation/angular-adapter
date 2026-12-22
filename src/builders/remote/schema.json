@@ -117,23 +117,62 @@
       }
     },
     "sourceMap": {
-      "description": "Enable or configure source maps.",
+      "description": "Enable or configure source maps. Same shape and nested defaults as @angular/build:application 'sourceMap'.",
       "oneOf": [
         { "type": "boolean" },
         {
           "type": "object",
           "properties": {
-            "scripts": { "type": "boolean" },
-            "styles": { "type": "boolean" },
-            "hidden": { "type": "boolean" },
-            "vendor": { "type": "boolean" }
-          }
+            "scripts": { "type": "boolean", "default": true },
+            "styles": { "type": "boolean", "default": true },
+            "hidden": { "type": "boolean", "default": false },
+            "vendor": { "type": "boolean", "default": false },
+            "sourcesContent": { "type": "boolean", "default": true }
+          },
+          "additionalProperties": false
         }
       ]
     },
     "optimization": {
-      "description": "Enable or configure optimizations.",
-      "oneOf": [{ "type": "boolean" }, { "type": "object" }]
+      "description": "Enable or configure optimizations. Same shape and nested defaults as @angular/build:application 'optimization'.",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "properties": {
+            "scripts": { "type": "boolean", "default": true },
+            "styles": {
+              "default": true,
+              "oneOf": [
+                { "type": "boolean" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "minify": { "type": "boolean", "default": true },
+                    "inlineCritical": { "type": "boolean", "default": true },
+                    "removeSpecialComments": { "type": "boolean", "default": true }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "fonts": {
+              "default": true,
+              "oneOf": [
+                { "type": "boolean" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inline": { "type": "boolean", "default": true }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "preserveSymlinks": {
       "type": "boolean",
