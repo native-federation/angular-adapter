@@ -1,4 +1,9 @@
-import { createNfWatcher, type NfFileWatcher } from '@softarc/native-federation/internal';
+import {
+  createNfWatcher,
+  isUnderAnyDir,
+  isUnderDir,
+  type NfFileWatcher,
+} from '@softarc/native-federation/internal';
 import { watchpackWatch } from '../../utils/watchpack-watch.js';
 
 export interface DebouncedChangeWatcher {
@@ -10,7 +15,8 @@ export interface DebouncedChangeWatcher {
 }
 
 export function createDebouncedChangeWatcher(
-  rebuildDelay: number
+  rebuildDelay: number,
+  ignoredDirs: readonly string[]
 ): DebouncedChangeWatcher {
   const pendingPaths = new Set<string>();
   // A path joins pendingPaths with its wake, so a re-save aborts the rebuild or follows it (#239).
@@ -38,6 +44,10 @@ export function createDebouncedChangeWatcher(
   const watcher = createNfWatcher({
     watch: watchpackWatch,
     onChange: p => {
+      // A watched folder can contain the output, and a rebuild's own writes would wake it forever.
+      if (isUnderAnyDir(p, ignoredDirs)) return;
+      // Creating the output also reports the folders above it.
+      if (ignoredDirs.some(dir => isUnderDir(dir, p))) return;
       arrivedPaths.add(p);
       scheduleNotify();
     },

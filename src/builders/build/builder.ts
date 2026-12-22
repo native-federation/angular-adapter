@@ -644,7 +644,7 @@ export async function* runBuilder(
         federationBuildNotifier.broadcastBuildCancellation();
         return { success: false, cancelled: true };
       }
-      logger.error("Federation rebuild failed!");
+      logger.error(`Federation rebuild failed! ${(error as Error)?.message ?? error}`);
       if (ngBuilderOptions.verbose) console.error(error);
       if (isLocalDevelopment) {
         federationBuildNotifier.broadcastBuildError(error);

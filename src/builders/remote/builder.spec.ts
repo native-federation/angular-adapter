@@ -1,11 +1,12 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { createRequire } from 'node:module';
 import * as path from 'path';
+import { deleteOutputDir } from '@angular/build/private';
 import { buildForFederation, rebuildForFederation } from '@softarc/native-federation';
-import { AbortedError } from '@softarc/native-federation/internal';
+import { AbortedError, logger } from '@softarc/native-federation/internal';
 import type { Mock, MockInstance } from 'vitest';
 
-import { copyAllAssets } from './assets.js';
+import { copyAllAssets, copyChangedAssets } from './assets.js';
 import runRemoteBuilderAndExit, { runRemoteBuilder } from './builder.js';
 import type * as ChangeWatcherModule from './change-watcher.js';
 import type { NfRemoteBuilderSchema } from './schema.js';
@@ -34,7 +35,7 @@ vi.mock('fs', async importOriginal => ({
 }));
 const sourceFileCacheDirs = vi.hoisted(() => [] as string[]);
 vi.mock('@angular/build/private', () => ({
-  deleteOutputDir: async () => {},
+  deleteOutputDir: vi.fn(async () => {}),
   SourceFileCache: class {
     constructor(persistentCachePath: string) {
       sourceFileCacheDirs.push(persistentCachePath);
@@ -58,7 +59,7 @@ vi.mock('@softarc/native-federation', () => ({
 }));
 vi.mock('@softarc/native-federation/internal', async importOriginal => ({
   ...(await importOriginal<object>()),
-  logger: { info: () => {}, verbose: () => {}, error: () => {}, measure: () => {} },
+  logger: { info: () => {}, verbose: () => {}, error: vi.fn(), measure: () => {} },
   setLogLevel: () => {},
   syncNfFileWatcher: () => {},
   linkedSharedDirs: () => [],
@@ -71,8 +72,10 @@ vi.mock('@softarc/native-federation/internal', async importOriginal => ({
 vi.mock('./change-watcher.js', async importOriginal => {
   const actual = await importOriginal<typeof ChangeWatcherModule>();
   return {
-    createDebouncedChangeWatcher: (rebuildDelay: number) => {
-      const changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay);
+    createDebouncedChangeWatcher: (
+      ...args: Parameters<typeof actual.createDebouncedChangeWatcher>
+    ) => {
+      const changeWatcher = actual.createDebouncedChangeWatcher(...args);
       vi.spyOn(changeWatcher, 'dispose');
       return (fakeNfWatcher.changeWatcher = changeWatcher);
     },
@@ -107,7 +110,7 @@ vi.mock('../../utils/infer-config-path.js', () => ({
 }));
 vi.mock('./assets.js', () => ({
   copyAllAssets: vi.fn(async () => {}),
-  copyChangedAssets: async () => {},
+  copyChangedAssets: vi.fn(async () => {}),
   getAssetWatchDirs: () => [],
   normalizeRemoteAssetEntries: () => [],
 }));
@@ -269,6 +272,39 @@ describe('runRemoteBuilder watch loop', () => {
     expect(rebuiltPaths()[2]).toEqual(['/ws/a.ts', '/ws/c.ts', '/ws/b.ts']);
     await builder.return?.();
   });
+
+  it('logs why a rebuild failed and keeps its paths for the next one', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    vi.mocked(copyChangedAssets).mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    save('/ws/a.svg');
+    fireDebounce();
+    expect((await builder.next()).value).toEqual({ success: false });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('EACCES: permission denied')
+    );
+
+    save('/ws/b.ts');
+    fireDebounce();
+    expect((await builder.next()).value).toEqual({ success: true });
+    expect(rebuiltPaths()).toEqual([['/ws/a.svg'], ['/ws/a.svg', '/ws/b.ts']]);
+    await builder.return?.();
+  });
+
+  it('does not rebuild for its own output and cache writes', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    save('/ws/dist/remote/remoteEntry.json');
+    save('/cache/remote/meta.json');
+    save('/ws/a.ts');
+    fireDebounce();
+    await builder.next();
+
+    expect(rebuiltPaths()).toEqual([['/ws/a.ts']]);
+    await builder.return?.();
+  });
 });
 
 // Its own describe, so it doesn't inherit the watch loop's fake timers.
@@ -353,6 +389,17 @@ describe('runRemoteBuilder failure paths', () => {
     expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
     expect(adapter.dispose).toHaveBeenCalledOnce();
+  });
+
+  // This runs before the try/finally, so a watcher created earlier would stay open.
+  it('creates no watcher when the output folder cannot be deleted', async () => {
+    fakeNfWatcher.changeWatcher = undefined;
+    vi.mocked(deleteOutputDir).mockRejectedValueOnce(new Error('EBUSY: resource busy'));
+    const watchOptions = { ...options, watch: true, rebuildDelay: 10 };
+
+    await expect(runOnce(runRemoteBuilder(watchOptions, context))).rejects.toThrow('EBUSY');
+
+    expect(fakeNfWatcher.changeWatcher).toBeUndefined();
   });
 
   // Guards the wiring: createBuilder(runRemoteBuilder) would pass every other spec.
