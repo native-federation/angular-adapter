@@ -185,7 +185,7 @@
     },
     "loader": {
       "type": "object",
-      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'.",
+      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'. The URLs that 'file' emits are relative to the host page, so they don't load from a remote on another origin; prefer 'dataurl' or 'text' there.",
       "patternProperties": {
         "^\\.\\S+$": { "enum": ["text", "binary", "file", "dataurl", "base64", "empty"] }
       }
@@ -193,7 +193,7 @@
     "conditions": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Custom conditions for resolving package exports/imports, in exposed modules and shared externals. They replace the defaults ['module', 'development'/'production']; an empty list keeps those."
+      "description": "Custom conditions for resolving the imports inside exposed modules and shared externals; they don't change which entry point of a shared package is published. They replace the defaults ['module', 'development'/'production']; an empty list keeps those."
     },
     "polyfills": {
       "type": "array",
