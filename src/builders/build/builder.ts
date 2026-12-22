@@ -55,6 +55,7 @@ import {
   resolveCachePath,
   resolveCompilerCacheDir,
 } from "./../../utils/resolve-cache-path.js";
+import { inferFederationConfigPath } from "../../utils/infer-config-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
@@ -275,7 +276,7 @@ export async function* runBuilder(
       projectName: nfBuilderOptions.projectName,
       workspaceRoot: context.workspaceRoot,
       outputPath: browserOutputPath,
-      federationConfig: inferConfigPath(
+      federationConfig: inferFederationConfigPath(
         federationTsConfig,
         context.workspaceRoot,
         nfBuilderOptions.federationConfigPath,
@@ -795,22 +796,6 @@ function getLocaleFilter(
     localize = false;
   }
   return localize;
-}
-
-function inferConfigPath(
-  tsConfig: string,
-  workspaceRoot: string,
-  federationConfigPath = "federation.config.mjs",
-): string {
-  const relProjectPath = path.dirname(tsConfig);
-
-  const mjsRelPath = path.join(relProjectPath, federationConfigPath);
-
-  if (fs.existsSync(path.resolve(workspaceRoot, mjsRelPath))) {
-    return mjsRelPath;
-  }
-
-  return path.join(relProjectPath, "federation.config.js");
 }
 
 function transformIndexHtml(

@@ -38,7 +38,7 @@ import { exitAfterRun } from '../../utils/exit-after-run.js';
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
 import { resolveBrowserOutputPath } from './output-path.js';
-import { inferFederationConfigPath } from './infer-config-path.js';
+import { inferFederationConfigPath } from '../../utils/infer-config-path.js';
 import { createDebouncedChangeWatcher } from './change-watcher.js';
 import {
   copyAllAssets,
@@ -103,7 +103,11 @@ export async function* runRemoteBuilder(
       projectName: nfBuilderOptions.projectName,
       workspaceRoot: context.workspaceRoot,
       outputPath: browserOutputPath,
-      federationConfig: inferFederationConfigPath(federationTsConfig, context.workspaceRoot),
+      federationConfig: inferFederationConfigPath(
+        federationTsConfig,
+        context.workspaceRoot,
+        nfBuilderOptions.federationConfigPath
+      ),
       tsConfig: federationTsConfig,
       verbose: nfBuilderOptions.verbose,
       watch: nfBuilderOptions.watch,
