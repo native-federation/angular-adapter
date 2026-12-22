@@ -67,8 +67,10 @@ vi.mock('@softarc/native-federation/internal', async importOriginal => ({
 vi.mock('./change-watcher.js', async importOriginal => {
   const actual = await importOriginal<typeof ChangeWatcherModule>();
   return {
-    createDebouncedChangeWatcher: (rebuildDelay: number) => {
-      const changeWatcher = actual.createDebouncedChangeWatcher(rebuildDelay);
+    createDebouncedChangeWatcher: (
+      ...args: Parameters<typeof actual.createDebouncedChangeWatcher>
+    ) => {
+      const changeWatcher = actual.createDebouncedChangeWatcher(...args);
       vi.spyOn(changeWatcher, 'dispose');
       return (fakeNfWatcher.changeWatcher = changeWatcher);
     },
@@ -244,6 +246,20 @@ describe('runRemoteBuilder watch loop', () => {
 
     await untilRebuilds(3);
     expect(rebuiltPaths()[2]).toEqual(['/ws/a.ts', '/ws/c.ts', '/ws/b.ts']);
+    await builder.return?.();
+  });
+
+  it('does not rebuild for its own output and cache writes', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    save('/ws/dist/remote/remoteEntry.json');
+    save('/cache/remote/meta.json');
+    save('/ws/a.ts');
+    fireDebounce();
+    await builder.next();
+
+    expect(rebuiltPaths()).toEqual([['/ws/a.ts']]);
     await builder.return?.();
   });
 });

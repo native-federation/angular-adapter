@@ -137,7 +137,10 @@ export async function* runRemoteBuilder(
   );
 
   const changeWatcher = nfBuilderOptions.watch
-    ? createDebouncedChangeWatcher(nfBuilderOptions.rebuildDelay)
+    ? createDebouncedChangeWatcher(nfBuilderOptions.rebuildDelay, [
+        absoluteBrowserOutput,
+        cachePath,
+      ])
     : undefined;
 
   if (changeWatcher) {
