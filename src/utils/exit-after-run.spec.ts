@@ -1,15 +1,15 @@
 import type { BuilderOutput } from '@angular-devkit/architect';
 import type { MockInstance } from 'vitest';
 
-import { exitWhenRunEnds } from './exit-when-run-ends.js';
+import { exitAfterRun } from './exit-after-run.js';
 
 async function drain(run: AsyncIterable<BuilderOutput>): Promise<BuilderOutput[]> {
   const outputs: BuilderOutput[] = [];
-  for await (const output of exitWhenRunEnds(run)) outputs.push(output);
+  for await (const output of exitAfterRun(run)) outputs.push(output);
   return outputs;
 }
 
-describe('exitWhenRunEnds', () => {
+describe('exitAfterRun', () => {
   let exit: MockInstance<typeof process.exit>;
 
   // The exit is scheduled on a timer: fake it, and stub process.exit so the suite survives.
@@ -76,7 +76,7 @@ describe('exitWhenRunEnds', () => {
       }
     }
 
-    for await (const output of exitWhenRunEnds(run())) {
+    for await (const output of exitAfterRun(run())) {
       expect(output).toEqual({ success: true });
       break;
     }

@@ -33,7 +33,7 @@ import { checkForInvalidImports } from '../../utils/check-for-invalid-imports.js
 import { warnFlatExternals } from '../../utils/warn-flat-externals.js';
 import { federationSourceFiles } from '../../utils/federation-source-files.js';
 import { resolveCachePath, resolveCompilerCacheDir } from '../../utils/resolve-cache-path.js';
-import { exitWhenRunEnds } from '../../utils/exit-when-run-ends.js';
+import { exitAfterRun } from '../../utils/exit-after-run.js';
 
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
@@ -156,15 +156,6 @@ export async function* runRemoteBuilder(
   await deleteOutputDir(context.workspaceRoot, absoluteBrowserOutput);
   mkdirSync(absoluteBrowserOutput, { recursive: true });
 
-  try {
-    await buildForFederation(normalized.config, normalized.options, externals);
-  } catch (e) {
-    logger.error((e as Error)?.message ?? 'Building the artifacts failed');
-    process.exit(1);
-  }
-
-  await copyAllAssets(assetEntries, absoluteBrowserOutput, context.workspaceRoot);
-
   // Watch what the federation compilation actually tracked — where the cache
   // records it depends on the TS compilation path; see federationSourceFiles.
   const syncFederationWatcher = (): void => {
@@ -173,11 +164,20 @@ export async function* runRemoteBuilder(
     syncNfFileWatcher(changeWatcher.watcher, files, linkedDirs);
   };
 
-  syncFederationWatcher();
-
   const rebuildQueue = new RebuildQueue();
 
   try {
+    try {
+      await buildForFederation(normalized.config, normalized.options, externals);
+    } catch (e) {
+      logger.error((e as Error)?.message ?? 'Building the artifacts failed');
+      yield { success: false };
+      return;
+    }
+
+    await copyAllAssets(assetEntries, absoluteBrowserOutput, context.workspaceRoot);
+    syncFederationWatcher();
+
     yield { success: true };
 
     while (nfBuilderOptions.watch && changeWatcher) {
@@ -266,7 +266,7 @@ function runRemoteBuilderAndExit(
   nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
   context: BuilderContext
 ): AsyncIterable<BuilderOutput> {
-  return exitWhenRunEnds(runRemoteBuilder(nfBuilderOptions, context));
+  return exitAfterRun(runRemoteBuilder(nfBuilderOptions, context));
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

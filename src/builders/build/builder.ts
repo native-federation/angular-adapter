@@ -50,7 +50,7 @@ import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.
 import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
 import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
-import { exitWhenRunEnds } from "./../../utils/exit-when-run-ends.js";
+import { exitAfterRun } from "./../../utils/exit-after-run.js";
 import {
   resolveCachePath,
   resolveCompilerCacheDir,
@@ -824,7 +824,7 @@ function runBuilderAndExit(
   nfBuilderOptions: NfBuilderSchema & NfInternalOptions,
   context: BuilderContext,
 ): AsyncIterable<BuilderOutput> {
-  return exitWhenRunEnds(runBuilder(nfBuilderOptions, context));
+  return exitAfterRun(runBuilder(nfBuilderOptions, context));
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
