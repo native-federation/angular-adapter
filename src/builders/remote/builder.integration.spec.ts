@@ -1,0 +1,231 @@
+import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+import { runBuilder } from '../build/builder.js';
+import type { NfBuilderSchema } from '../build/schema.js';
+import { runRemoteBuilder } from './builder.js';
+import type { NfRemoteBuilderSchema } from './schema.js';
+
+// Real builds of a small workspace, which the mocks in builder.spec.ts cannot cover.
+// Each fixture part exercises an option the remote builder has to forward itself: the mapped lib
+// (tsconfig paths), environment.ts (fileReplacements), the scss (includePaths), FLAG (define) and
+// the async method (polyfills: with Zone.js, async/await is downleveled).
+const fixture: Record<string, string> = {
+  'package.json': JSON.stringify({ type: 'module', dependencies: { '@angular/core': '*' } }),
+  'tsconfig.json': JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      target: 'ES2022',
+      module: 'preserve',
+      moduleResolution: 'bundler',
+      experimentalDecorators: true,
+      skipLibCheck: true,
+      lib: ['ES2022', 'DOM'],
+      types: [],
+      paths: { '@ws/ui': ['./libs/ui/index.ts'] },
+    },
+    angularCompilerOptions: { strictTemplates: true },
+  }),
+  'libs/ui/index.ts': `export const label = 'from-lib';`,
+  'styles/_theme.scss': '$color: rgb(1, 2, 3);',
+  'mfe/tsconfig.app.json': JSON.stringify({ extends: '../tsconfig.json', files: ['src/main.ts'] }),
+  'mfe/tsconfig.federation.json': JSON.stringify({ extends: '../tsconfig.json', files: [] }),
+  // The adapter's own ./config export points at built files, so this uses core's.
+  'mfe/federation.config.mjs': `
+    import { withNativeFederation } from '@softarc/native-federation/config';
+    export default withNativeFederation({
+      name: 'mfe',
+      exposes: { './Cmp': './mfe/src/cmp.ts' },
+      shared: {
+        '@angular/core': {
+          singleton: true,
+          strictVersion: true,
+          requiredVersion: 'auto',
+          includeSecondaries: { keepAll: true },
+        },
+      },
+      features: { denseExternals: true, denseChunking: true, integrityHashes: true },
+    });`,
+  'mfe/public/first.txt': 'first asset',
+  'mfe/src/index.html': '<html><head></head><body></body></html>',
+  'mfe/src/main.ts': `import('./cmp');`,
+  'mfe/src/polyfills.js': '',
+  'mfe/src/environment.ts': `export const environment = 'env-default';`,
+  'mfe/src/environment.prod.ts': `export const environment = 'env-replaced';`,
+  'mfe/src/cmp.html': '<p>{{ text }}</p>',
+  'mfe/src/cmp.scss': `@use 'theme'; p { color: theme.$color; }`,
+  'mfe/src/cmp.ts': `
+    import { Component } from '@angular/core';
+    import { label } from '@ws/ui';
+    import { environment } from './environment';
+    declare const FLAG: string;
+    @Component({ selector: 'x-cmp', templateUrl: './cmp.html', styleUrl: './cmp.scss' })
+    export class Cmp {
+      text = label + environment + FLAG;
+      async load() { await Promise.resolve(); }
+    }`,
+};
+
+const remoteOptions = {
+  projectName: 'mfe',
+  tsConfig: 'mfe/tsconfig.federation.json',
+  outputPath: 'dist/remote',
+  cachePath: '.cache/remote',
+  rebuildDelay: 50,
+  assets: [{ glob: '**/*', input: 'mfe/public' }],
+  polyfills: ['mfe/src/polyfills.js'],
+  fileReplacements: [
+    { replace: 'mfe/src/environment.ts', with: 'mfe/src/environment.prod.ts' },
+  ],
+  stylePreprocessorOptions: { includePaths: ['styles'] },
+  define: { FLAG: '"flag-defined"' },
+};
+
+// Not concurrent: both builders register their adapter globally through setBuildAdapter.
+describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
+  let workspaceRoot: string;
+
+  const write = (file: string, content: string) => {
+    const target = path.join(workspaceRoot, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  };
+
+  const linkPackage = (name: string) => {
+    const link = path.join(workspaceRoot, 'node_modules', name);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(fs.realpathSync(path.resolve('node_modules', name)), link, 'junction');
+  };
+
+  // Outside the repo's node_modules, where Angular would not compile the sources.
+  beforeEach(() => {
+    workspaceRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nf-remote-spec-')));
+    for (const [file, content] of Object.entries(fixture)) write(file, content);
+    ['@angular/core', '@softarc/native-federation', 'typescript'].forEach(linkPackage);
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  });
+
+  const createContext = (targetOptions: object = {}) =>
+    ({
+      workspaceRoot,
+      target: { project: 'mfe', target: 'build' },
+      builder: { builderName: 'native-federation' },
+      logger: { info() {}, warn: console.warn, error: console.error },
+      getProjectMetadata: async () => ({ root: 'mfe', sourceRoot: 'mfe/src' }),
+      getTargetOptions: async () => targetOptions,
+      getBuilderNameForTarget: async () => '@angular/build:application',
+      validateOptions: async (options: object) => options,
+      addTeardown() {},
+    }) as unknown as BuilderContext;
+
+  const runRemote = (overrides: Partial<NfRemoteBuilderSchema> = {}) =>
+    runRemoteBuilder(
+      { ...remoteOptions, ...overrides } as NfRemoteBuilderSchema,
+      createContext()
+    );
+
+  const collect = async (run: AsyncIterable<BuilderOutput>) => {
+    const successes: boolean[] = [];
+    for await (const { success } of run) successes.push(success);
+    return successes;
+  };
+
+  const remoteOutput = (file: string) =>
+    path.join(workspaceRoot, 'dist/remote/browser', file);
+
+  const readExposedModule = () => {
+    const remoteEntry = JSON.parse(fs.readFileSync(remoteOutput('remoteEntry.json'), 'utf8'));
+    return fs.readFileSync(remoteOutput(remoteEntry.exposes[0].outFileName), 'utf8');
+  };
+
+  it.each([
+    { setup: 'dev-like', sourceMap: true, optimization: false },
+    { setup: 'prod-like', sourceMap: false, optimization: true },
+  ])('emits the same files as the build builder ($setup)', async ({ sourceMap, optimization }) => {
+    const { assets, polyfills, fileReplacements, stylePreprocessorOptions, define } = remoteOptions;
+    const buildContext = createContext({
+      browser: 'mfe/src/main.ts',
+      index: 'mfe/src/index.html',
+      tsConfig: 'mfe/tsconfig.app.json',
+      outputPath: 'dist/build',
+      progress: false,
+      sourceMap,
+      optimization,
+      assets,
+      polyfills,
+      fileReplacements,
+      stylePreprocessorOptions,
+      define,
+    });
+    const buildOptions = {
+      projectName: 'mfe',
+      target: 'mfe:esbuild:production',
+      tsConfig: remoteOptions.tsConfig,
+      cachePath: '.cache/build',
+    } as NfBuilderSchema;
+
+    expect(await collect(runRemote({ sourceMap, optimization }))).toEqual([true]);
+    expect(await collect(runBuilder(buildOptions, buildContext))).toEqual([true]);
+
+    const emitted = fs.readdirSync(remoteOutput(''));
+    const differing = emitted.filter(file => {
+      const buildFile = path.join(workspaceRoot, 'dist/build/browser', file);
+      return (
+        !fs.existsSync(buildFile) ||
+        !fs.readFileSync(remoteOutput(file)).equals(fs.readFileSync(buildFile))
+      );
+    });
+
+    expect(readExposedModule()).toContain('flag-defined');
+    expect(differing).toEqual([]);
+  });
+
+  it('reports a failed one-shot build', async () => {
+    // Shows that the broken template is what fails the second run, not the fixture.
+    expect(await collect(runRemote())).toEqual([true]);
+
+    write('mfe/src/cmp.html', '<p>{{ missing }}</p>');
+
+    expect(await collect(runRemote())).toEqual([false]);
+  });
+
+  describe('in watch mode', () => {
+    let run: AsyncIterator<BuilderOutput>;
+
+    beforeEach(async () => {
+      run = runRemote({ watch: true })[Symbol.asyncIterator]();
+      expect((await run.next()).value).toEqual({ success: true });
+    });
+
+    afterEach(async () => {
+      await run.return?.();
+    });
+
+    // Asks for the next result before saving, so the builder is already waiting for the change.
+    const save = async (file: string, content: string) => {
+      const result = run.next();
+      write(file, content);
+      return (await result).value;
+    };
+
+    it('recovers from a broken template', async () => {
+      expect(await save('mfe/src/cmp.html', '<p>edited</p>')).toEqual({ success: true });
+      expect(readExposedModule()).toContain('edited');
+
+      expect(await save('mfe/src/cmp.html', '<p>{{ missing }}</p>')).toEqual({ success: false });
+
+      expect(await save('mfe/src/cmp.html', '<p>fixed</p>')).toEqual({ success: true });
+      expect(readExposedModule()).toContain('fixed');
+    });
+
+    it('copies an added asset', async () => {
+      expect(await save('mfe/public/added.txt', 'added asset')).toEqual({ success: true });
+      expect(fs.readFileSync(remoteOutput('added.txt'), 'utf8')).toBe('added asset');
+    });
+  });
+});
