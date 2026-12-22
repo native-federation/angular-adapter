@@ -1,5 +1,6 @@
 import type { BuilderContext, BuilderOutput } from "@angular-devkit/architect";
 import { buildApplication } from "@angular/build";
+import { serveWithVite } from "@angular/build/private";
 import { buildForFederation, rebuildForFederation } from "@softarc/native-federation";
 import { logger } from "@softarc/native-federation/internal";
 import type { MockInstance } from "vitest";
@@ -32,9 +33,9 @@ vi.mock("@angular/build", () => ({
 }));
 vi.mock("@angular/build/private", () => ({
   normalizeDevServerOptions: async () => ({}),
-  serveWithVite: () => {
+  serveWithVite: vi.fn(() => {
     throw new Error("a one-shot build does not start the dev server");
-  },
+  }),
   SourceFileCache: class {},
 }));
 vi.mock("@softarc/native-federation", async (importOriginal) => ({
@@ -209,4 +210,21 @@ describe("runBuilder", () => {
 
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
+});
+
+// The dev server validates the application options again, through the context it is given.
+it("gives the dev server a context that keeps unset conditions unset", async () => {
+  vi.mocked(serveWithVite).mockImplementationOnce(async function* () {
+    yield { success: true };
+  } as unknown as typeof serveWithVite);
+  const serveContext = {
+    ...context,
+    validateOptions: async () => ({ ...appOptions, conditions: [] }),
+  } as unknown as BuilderContext;
+  const options = { target: "app:serve", rebuildDelay: 0 } as Parameters<typeof runBuilder>[0];
+
+  for await (const _ of runBuilder(options, serveContext));
+
+  const devServerContext = vi.mocked(serveWithVite).mock.lastCall![3];
+  expect(await devServerContext.validateOptions({}, "")).toEqual(appOptions);
 });

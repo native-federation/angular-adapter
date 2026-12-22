@@ -55,6 +55,7 @@ import {
   resolveCachePath,
   resolveCompilerCacheDir,
 } from "./../../utils/resolve-cache-path.js";
+import { keepUnsetConditions } from "../../utils/keep-unset-conditions.js";
 import { inferFederationConfigPath } from "../../utils/infer-config-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
@@ -106,7 +107,7 @@ export async function* runBuilder(
 ): AsyncIterable<BuilderOutput> {
   // One root for the whole invocation, ours and Angular's alike — the two halves compare
   // each other's paths as plain strings (watch sets, cache keys).
-  const context = withDiskCaseWorkspaceRoot(builderContext);
+  const context = keepUnsetConditions(withDiskCaseWorkspaceRoot(builderContext));
 
   let target = targetFromTargetString(nfBuilderOptions.target);
 

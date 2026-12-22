@@ -1,4 +1,6 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
+import { type JsonObject, schema } from '@angular-devkit/core';
+import { createRequire } from 'node:module';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -15,7 +17,20 @@ import type { NfRemoteBuilderSchema } from './schema.js';
 // styles (inlineStyleLanguage), FLAG (define) and the async method (polyfills: with Zone.js,
 // async/await is downleveled).
 const fixture: Record<string, string> = {
-  'package.json': JSON.stringify({ type: 'module', dependencies: { '@angular/core': '*' } }),
+  'package.json': JSON.stringify({
+    type: 'module',
+    dependencies: { '@angular/core': '*' },
+    imports: {
+      '#mode': {
+        production: './libs/mode/production.ts',
+        development: './libs/mode/development.ts',
+        default: './libs/mode/default.ts',
+      },
+    },
+  }),
+  'libs/mode/production.ts': `export const mode = 'mode-production';`,
+  'libs/mode/development.ts': `export const mode = 'mode-development';`,
+  'libs/mode/default.ts': `export const mode = 'mode-default';`,
   'tsconfig.json': JSON.stringify({
     compilerOptions: {
       strict: true,
@@ -63,6 +78,7 @@ const fixture: Record<string, string> = {
     import { Component } from '@angular/core';
     import { label } from '@ws/ui';
     import { environment } from './environment';
+    import { mode } from '#mode';
     declare const FLAG: string;
     @Component({
       selector: 'x-cmp',
@@ -71,7 +87,7 @@ const fixture: Record<string, string> = {
       styles: '$gap: 7px; p { b { margin: $gap; } }',
     })
     export class Cmp {
-      text = label + environment + FLAG;
+      text = label + environment + FLAG + mode;
       async load() { await Promise.resolve(); }
     }`,
 };
@@ -94,6 +110,26 @@ const remoteOptions = {
 
 // What build emits for Angular's own application, next to the federation artifacts.
 const APPLICATION_FILE = /^(index\.html|(main|polyfills|chunk-\w+)\.js(\.map)?)$/;
+
+const require = createRequire(import.meta.url);
+const applicationSchema = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      path.dirname(require.resolve('@angular/build/package.json')),
+      'src/builders/application/schema.json'
+    ),
+    'utf8'
+  )
+);
+
+// Fills in defaults as the CLI does for our builders, such as [] for an unset list.
+async function validateApplicationOptions(options: JsonObject) {
+  const registry = new schema.CoreSchemaRegistry();
+  registry.addPostTransform(schema.transforms.addUndefinedDefaults);
+  const { data, success, errors } = await (await registry.compile(applicationSchema))(options);
+  if (!success) throw new Error(JSON.stringify(errors));
+  return data;
+}
 
 // Not concurrent: both builders register their adapter globally through setBuildAdapter.
 describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
@@ -131,7 +167,7 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       getProjectMetadata: async () => ({ root: 'mfe', sourceRoot: 'mfe/src' }),
       getTargetOptions: async () => targetOptions,
       getBuilderNameForTarget: async () => '@angular/build:application',
-      validateOptions: async (options: object) => options,
+      validateOptions: validateApplicationOptions,
       addTeardown() {},
     }) as unknown as BuilderContext;
 
@@ -196,6 +232,11 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
         !fs.readFileSync(remoteOutput(file)).equals(fs.readFileSync(path.join(buildOutput, file)))
     );
 
+    // All of build's scripts, so the application's own bundles count too.
+    const modes = buildFiles
+      .filter(file => file.endsWith('.js'))
+      .flatMap(file => fs.readFileSync(path.join(buildOutput, file), 'utf8').match(/mode-\w+/g) ?? []);
+    expect(new Set(modes)).toEqual(new Set([optimization ? 'mode-production' : 'mode-development']));
     expect(readExposedModule()).toContain('flag-defined');
     expect(missing).toEqual([]);
     expect(differing).toEqual([]);
