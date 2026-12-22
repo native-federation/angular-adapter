@@ -50,7 +50,10 @@ importers:
     devDependencies:
       '@angular/build':
         specifier: ~22.3.0
-        version: 22.3.0(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)(@angular/localize@22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2))(@types/node@24.19.4)(jiti@2.7.0)(oxc-resolver@11.24.2)(postcss@8.5.34)(supports-color@8.1.1)(tslib@2.9.1)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)
+        version: 22.3.0(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@angular/localize@22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2))(@types/node@24.19.4)(jiti@2.7.0)(oxc-resolver@11.24.2)(postcss@8.5.34)(supports-color@8.1.1)(tslib@2.9.1)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)
+      '@angular/core':
+        specifier: ~22.3.2
+        version: 22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)
       '@angular/localize':
         specifier: ~22.3.2
         version: 22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)
@@ -184,6 +187,19 @@ packages:
   '@angular/compiler@22.3.2':
     resolution: {integrity: sha512-MBg5jcztxulDc0rF49f+bxNXqNjP9ypEMAyrwkw5XprIWDM/RtU0UTmIHSIxvlkP+R7xoxkuiw4giU2Z6llUfw==, tarball: https://registry.npmjs.org/@angular/compiler/-/compiler-22.3.2.tgz}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
+
+  '@angular/core@22.3.2':
+    resolution: {integrity: sha512-THyY+jSSkwvqp4DdA56RWwt3aHGMzEfe9cHeWELr7TKoFG2nQAaaXtD6t/eDiX/TQQpNmjZa/KZLOIUYbPH/iQ==, tarball: https://registry.npmjs.org/@angular/core/-/core-22.3.2.tgz}
+    engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
+    peerDependencies:
+      '@angular/compiler': 22.3.2
+      rxjs: ^6.5.3 || ^7.4.0
+      zone.js: ~0.15.0 || ~0.16.0
+    peerDependenciesMeta:
+      '@angular/compiler':
+        optional: true
+      zone.js:
+        optional: true
 
   '@angular/localize@22.3.2':
     resolution: {integrity: sha512-FcrrtjZWdC8GlrZtW0CLKnBTkaHYNf6iabu8JHNS//V3gqygH9KdcZfDJOHoSaTrcJYlFG9JzqZwMT0zx0cCIA==, tarball: https://registry.npmjs.org/@angular/localize/-/localize-22.3.2.tgz}
@@ -3403,7 +3419,7 @@ snapshots:
     transitivePeerDependencies:
       - chokidar
 
-  '@angular/build@22.3.0(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)(@angular/localize@22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2))(@types/node@24.19.4)(jiti@2.7.0)(oxc-resolver@11.24.2)(postcss@8.5.34)(supports-color@8.1.1)(tslib@2.9.1)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)':
+  '@angular/build@22.3.0(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@angular/localize@22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2))(@types/node@24.19.4)(jiti@2.7.0)(oxc-resolver@11.24.2)(postcss@8.5.34)(supports-color@8.1.1)(tslib@2.9.1)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@angular-devkit/architect': 0.2203.0(chokidar@6.0.0)
@@ -3438,6 +3454,7 @@ snapshots:
       vite: 8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1)
       xxhash-wasm: 1.1.0
     optionalDependencies:
+      '@angular/core': 22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)
       '@angular/localize': 22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)
       '@oxc-parser/binding-wasm32-wasi': 0.158.0
       lmdb: 3.5.9
@@ -3478,6 +3495,13 @@ snapshots:
   '@angular/compiler@22.3.2':
     dependencies:
       tslib: 2.9.1
+
+  '@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)':
+    dependencies:
+      rxjs: 7.8.2
+      tslib: 2.9.1
+    optionalDependencies:
+      '@angular/compiler': 22.3.2
 
   '@angular/localize@22.3.2(@angular/compiler-cli@22.3.2(@angular/compiler@22.3.2)(typescript@6.0.3))(@angular/compiler@22.3.2)':
     dependencies:
