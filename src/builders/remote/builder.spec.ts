@@ -1,6 +1,7 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { createRequire } from 'node:module';
 import * as path from 'path';
+import { deleteOutputDir } from '@angular/build/private';
 import { buildForFederation, rebuildForFederation } from '@softarc/native-federation';
 import { AbortedError } from '@softarc/native-federation/internal';
 import type { Mock, MockInstance } from 'vitest';
@@ -34,7 +35,7 @@ vi.mock('fs', async importOriginal => ({
 }));
 const sourceFileCacheDirs = vi.hoisted(() => [] as string[]);
 vi.mock('@angular/build/private', () => ({
-  deleteOutputDir: async () => {},
+  deleteOutputDir: vi.fn(async () => {}),
   SourceFileCache: class {
     constructor(persistentCachePath: string) {
       sourceFileCacheDirs.push(persistentCachePath);
@@ -346,6 +347,17 @@ describe('runRemoteBuilder failure paths', () => {
     expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
     expect(adapter.dispose).toHaveBeenCalledOnce();
+  });
+
+  // This runs before the try/finally, so a watcher created earlier would stay open.
+  it('creates no watcher when the output folder cannot be deleted', async () => {
+    fakeNfWatcher.changeWatcher = undefined;
+    vi.mocked(deleteOutputDir).mockRejectedValueOnce(new Error('EBUSY: resource busy'));
+    const watchOptions = { ...options, watch: true, rebuildDelay: 10 };
+
+    await expect(runOnce(runRemoteBuilder(watchOptions, context))).rejects.toThrow('EBUSY');
+
+    expect(fakeNfWatcher.changeWatcher).toBeUndefined();
   });
 
   // Guards the wiring: createBuilder(runRemoteBuilder) would pass every other spec.

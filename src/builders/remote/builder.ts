@@ -136,6 +136,10 @@ export async function* runRemoteBuilder(
     projectSourceRoot
   );
 
+  // Before the watcher exists: nothing would close it if this throws.
+  await deleteOutputDir(context.workspaceRoot, absoluteBrowserOutput);
+  mkdirSync(absoluteBrowserOutput, { recursive: true });
+
   const changeWatcher = nfBuilderOptions.watch
     ? createDebouncedChangeWatcher(nfBuilderOptions.rebuildDelay, [
         absoluteBrowserOutput,
@@ -155,9 +159,6 @@ export async function* runRemoteBuilder(
       changeWatcher.watcher.addPaths(assetDir);
     }
   }
-
-  await deleteOutputDir(context.workspaceRoot, absoluteBrowserOutput);
-  mkdirSync(absoluteBrowserOutput, { recursive: true });
 
   // Watch what the federation compilation actually tracked — where the cache
   // records it depends on the TS compilation path; see federationSourceFiles.
