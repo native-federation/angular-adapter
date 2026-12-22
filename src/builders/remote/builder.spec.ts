@@ -271,7 +271,7 @@ describe('runRemoteBuilder compiler cache', () => {
   });
 });
 
-describe('runRemoteBuilder failed federation build', () => {
+describe('runRemoteBuilder failure paths', () => {
   const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
   const options = { tsConfig: 'tsconfig.federation.json', watch: false } as NfRemoteBuilderSchema;
   let exit: MockInstance<typeof process.exit>;
@@ -327,6 +327,7 @@ describe('runRemoteBuilder failed federation build', () => {
 
     await expect(runOnce(runRemoteBuilder(watchOptions, context))).rejects.toThrow('EACCES');
 
+    expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
     expect(adapter.dispose).toHaveBeenCalledOnce();
   });
