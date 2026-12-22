@@ -297,16 +297,30 @@ describe('copyChangedAssets', () => {
     expect(listFiles(out)).toEqual(['nested/a.txt']);
   });
 
-  it('never removes a file that federation wrote over a copied asset', async () => {
-    write('projects/mfe/public/remoteEntry.json', 'asset');
+  // Federation builds before the first copy, and doesn't write an unchanged shared bundle again.
+  it('never removes a federation file that an asset shares its name with', async () => {
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(out, 'shared.js'), 'federation');
+    write('projects/mfe/public/shared.js', 'asset');
     const entries = normalize(publicFiles);
     const copied = await copyAllAssets(entries, out, ws);
-    fs.rmSync(source('projects/mfe/public/remoteEntry.json'));
-    fs.writeFileSync(path.join(out, 'remoteEntry.json'), 'federation');
+    fs.rmSync(source('projects/mfe/public/shared.js'));
 
     await copyChangedAssets(entries, out, ws, [], copied);
 
-    expect(output('remoteEntry.json')).toBe('federation');
+    expect(listFiles(out)).toContain('shared.js');
+  });
+
+  it('does not copy the output into itself', async () => {
+    write('dist/remoteEntry.json');
+    const entries = normalize([{ glob: '**/*.json', input: '.' }]);
+    const copied = await copyAllAssets(entries, out, ws);
+    const afterFirstCopy = listFiles(out);
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(afterFirstCopy).toEqual(['projects/mfe/src/assets/i18n/en.json', 'remoteEntry.json']);
+    expect(listFiles(out)).toEqual(afterFirstCopy);
   });
 
   it('removes an asset that a failed rebuild had already copied', async () => {

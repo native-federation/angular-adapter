@@ -184,13 +184,8 @@ async function resolveAssets(
   return resolved;
 }
 
-// Destination to the stamp of the copy we left there.
-export type CopiedAssets = Map<string, string | undefined>;
-
-function stampOf(file: string): string | undefined {
-  const stats = fs.statSync(file, { throwIfNoEntry: false });
-  return stats && `${stats.mtimeMs}:${stats.size}`;
-}
+// Destination to whether we created it: a file that was already there belongs to federation.
+export type CopiedAssets = Map<string, boolean>;
 
 function removeStaleAssets(
   outputDir: string,
@@ -198,12 +193,10 @@ function removeStaleAssets(
   resolved: { destination: string }[]
 ): void {
   const current = new Set(resolved.map(asset => asset.destination));
-  for (const [destination, stamp] of copied) {
+  for (const [destination, isOurs] of copied) {
     if (current.has(destination)) continue;
 
-    const dest = path.join(outputDir, destination);
-    // Another stamp means federation has written its own file there since, e.g. remoteEntry.json.
-    if (stampOf(dest) === stamp) fs.rmSync(dest, { force: true });
+    if (isOurs) fs.rmSync(path.join(outputDir, destination), { force: true });
     copied.delete(destination);
   }
 }
@@ -231,7 +224,10 @@ export async function copyChangedAssets(
   // Also for absolute paths: on Windows core reports C:/ws/a.json, while sources use backslashes.
   const changed = new Set(Array.from(changedFiles, file => path.resolve(workspaceRoot, file)));
 
-  const resolved = await resolveAssets(entries, workspaceRoot);
+  // An input that contains the output would copy it into itself on every rebuild.
+  const resolved = (await resolveAssets(entries, workspaceRoot)).filter(
+    ({ source }) => !isSubDirectory(outputDir, source)
+  );
 
   // Before copying: on a case-insensitive disk, Logo.svg and its rename logo.svg are one file.
   removeStaleAssets(outputDir, copied, resolved);
@@ -247,8 +243,9 @@ export async function copyChangedAssets(
       fs.mkdirSync(dir, { recursive: true });
       createdDirs.add(dir);
     }
+    const isOurs = copied.get(destination) ?? !fs.existsSync(dest);
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
-    copied.set(destination, stampOf(dest));
+    copied.set(destination, isOurs);
   }
 }
 
