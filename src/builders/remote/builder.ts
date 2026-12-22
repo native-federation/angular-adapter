@@ -180,7 +180,61 @@ export async function* runRemoteBuilder(
 
     yield { success: true };
 
-    while (nfBuilderOptions.watch && changeWatcher) {
+    if (!changeWatcher) return;
+
+    const runFederationRebuild = async (
+      signal: AbortSignal
+    ): Promise<{ success: boolean; cancelled?: boolean }> => {
+      try {
+        if (signal?.aborted) {
+          throw new AbortedError('Build canceled before starting');
+        }
+
+        // Snapshot but don't clear: if the build is aborted or fails the paths stay
+        // in pendingPaths and are retried on the next cycle. The build builder keeps
+        // them in a separate set instead, as its watch loop reads its buffer as
+        // "changed since the last rebuild" (#222).
+        const changedFiles = [...changeWatcher.pendingPaths];
+
+        await rebuildForFederation(
+          normalized.config,
+          normalized.options,
+          externals,
+          changedFiles,
+          signal
+        );
+
+        await copyChangedAssets(
+          assetEntries,
+          absoluteBrowserOutput,
+          context.workspaceRoot,
+          changedFiles
+        );
+
+        syncFederationWatcher();
+
+        if (signal?.aborted) {
+          throw new AbortedError('[remote-builder] After federation build.');
+        }
+
+        // After the abort check: a re-save during the build aborted it, so its path stays (#239).
+        for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
+
+        logger.info('Done!');
+
+        return { success: true };
+      } catch (error) {
+        if (error instanceof AbortedError) {
+          logger.verbose('Rebuild was canceled. Cancellation point: ' + error?.message);
+          return { success: false, cancelled: true };
+        }
+        logger.error('Federation rebuild failed!');
+        if (nfBuilderOptions.verbose) console.error(error);
+        return { success: false };
+      }
+    };
+
+    while (true) {
       await changeWatcher.waitForChange();
       changeWatcher.resetChangePromise();
 
@@ -195,55 +249,7 @@ export async function* runRemoteBuilder(
       // rebuild must finish before a fresh save is picked up.
       const interruptPromise = changeWatcher.waitForChange();
 
-      const trackResult = await rebuildQueue.track(async (signal: AbortSignal) => {
-        try {
-          if (signal?.aborted) {
-            throw new AbortedError('Build canceled before starting');
-          }
-
-          // Snapshot but don't clear: if the build is aborted or fails the paths stay
-          // in pendingPaths and are retried on the next cycle. The build builder keeps
-          // them in a separate set instead, as its watch loop reads its buffer as
-          // "changed since the last rebuild" (#222).
-          const changedFiles = [...changeWatcher.pendingPaths];
-
-          await rebuildForFederation(
-            normalized.config,
-            normalized.options,
-            externals,
-            changedFiles,
-            signal
-          );
-
-          await copyChangedAssets(
-            assetEntries,
-            absoluteBrowserOutput,
-            context.workspaceRoot,
-            changedFiles
-          );
-
-          syncFederationWatcher();
-
-          if (signal?.aborted) {
-            throw new AbortedError('[remote-builder] After federation build.');
-          }
-
-          // After the abort check: a re-save during the build aborted it, so its path stays (#239).
-          for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
-
-          logger.info('Done!');
-
-          return { success: true };
-        } catch (error) {
-          if (error instanceof AbortedError) {
-            logger.verbose('Rebuild was canceled. Cancellation point: ' + error?.message);
-            return { success: false, cancelled: true };
-          }
-          logger.error('Federation rebuild failed!');
-          if (nfBuilderOptions.verbose) console.error(error);
-          return { success: false };
-        }
-      }, interruptPromise);
+      const trackResult = await rebuildQueue.track(runFederationRebuild, interruptPromise);
 
       // Mirrors the build builder's trackResult handling, minus the iterator pump:
       // there the 'interrupted' branch feeds Angular's next output back into the
