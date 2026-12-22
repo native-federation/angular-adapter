@@ -228,10 +228,8 @@ export async function copyChangedAssets(
 ): Promise<void> {
   if (entries.length === 0) return;
 
-  const changed = new Set<string>();
-  for (const file of changedFiles) {
-    changed.add(path.isAbsolute(file) ? file : path.resolve(workspaceRoot, file));
-  }
+  // Also for absolute paths: on Windows core reports C:/ws/a.json, while sources use backslashes.
+  const changed = new Set(Array.from(changedFiles, file => path.resolve(workspaceRoot, file)));
 
   const resolved = await resolveAssets(entries, workspaceRoot);
 

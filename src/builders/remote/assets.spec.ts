@@ -230,6 +230,18 @@ describe('copyChangedAssets', () => {
     }
   });
 
+  // Stands in for Windows, where core reports C:/ws/a.json for C:\ws\a.json: an absolute path
+  // spelled differently from ours. Core doesn't report this spelling on Linux.
+  it('copies a changed file reported with another spelling of its absolute path', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    write('projects/mfe/public/robots.txt', 'edited');
+
+    await copyChangedAssets(entries, out, ws, [`${ws}/projects/./mfe/public/robots.txt`], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
   // The next specs report no changed files: neither removing nor adding relies on events.
   it('removes a deleted asset', async () => {
     const entries = normalize(publicFiles);
