@@ -348,6 +348,48 @@ describe('copyChangedAssets', () => {
     expect(output('robots.txt')).toBe('edited');
   });
 
+  // tinyglobby returns the files in a varying order, so one rebuild could pass by luck.
+  it('keeps one winner when flattened files share a name', async () => {
+    for (const dir of ['a', 'b', 'c']) write(`icons/${dir}/icon.svg`, dir);
+    const entries = normalize([{ glob: '**/*', input: 'icons', output: '/', flatten: true }]);
+    const copied = await copyAllAssets(entries, out, ws);
+
+    const contents = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      await copyChangedAssets(entries, out, ws, [], copied);
+      contents.add(output('icon.svg'));
+    }
+
+    expect([...contents]).toEqual(['c']);
+  });
+
+  it('replaces the copy of a read-only asset', async () => {
+    const robots = 'projects/mfe/public/robots.txt';
+    fs.chmodSync(source(robots), 0o444);
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    fs.rmSync(source(robots));
+    write(robots, 'edited');
+
+    await copyChangedAssets(entries, out, ws, [robots], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
+  it('restores an asset whose copy failed, without another change', async () => {
+    const robots = 'projects/mfe/public/robots.txt';
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    write(robots, 'edited');
+    fs.chmodSync(source(robots), 0o000);
+    await expect(copyChangedAssets(entries, out, ws, [robots], copied)).rejects.toThrow();
+    fs.chmodSync(source(robots), 0o644);
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
   describe('when two entries supply one destination', () => {
     const winner = 'shared/robots/robots.txt';
     const loser = 'projects/mfe/public/robots.txt';

@@ -162,7 +162,8 @@ async function resolveAssetEntry(
     followSymbolicLinks: entry.followSymlinks ?? false,
   });
 
-  return files.map(file => {
+  // Deviation: sorted, as the glob order varies and flattened files can share a destination.
+  return files.sort().map(file => {
     const destination = path.join(entry.output, entry.flatten ? path.basename(file) : file);
     if (destination === '..' || destination.startsWith(`..${path.sep}`)) {
       throw new Error('An asset cannot be written to a location outside of the output path.');
@@ -228,6 +229,9 @@ export async function copyChangedAssets(
     const dest = path.join(outputDir, destination);
     const isOurs = copied.has(destination) || !fs.existsSync(dest);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    // A copy keeps the source's mode, so a read-only one can't be overwritten.
+    fs.rmSync(dest, { force: true });
+    copied.delete(destination);
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
     if (isOurs) copied.set(destination, source);
   }
