@@ -33,7 +33,7 @@ import { checkForInvalidImports } from '../../utils/check-for-invalid-imports.js
 import { warnFlatExternals } from '../../utils/warn-flat-externals.js';
 import { federationSourceFiles } from '../../utils/federation-source-files.js';
 import { resolveCachePath, resolveCompilerCacheDir } from '../../utils/resolve-cache-path.js';
-import { exitWhenRunEnds } from '../../utils/exit-when-run-ends.js';
+import { exitAfterRun } from '../../utils/exit-after-run.js';
 
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
@@ -266,7 +266,7 @@ function runRemoteBuilderAndExit(
   nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
   context: BuilderContext
 ): AsyncIterable<BuilderOutput> {
-  return exitWhenRunEnds(runRemoteBuilder(nfBuilderOptions, context));
+  return exitAfterRun(runRemoteBuilder(nfBuilderOptions, context));
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

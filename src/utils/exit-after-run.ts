@@ -3,7 +3,7 @@ import type { BuilderOutput } from '@angular-devkit/architect';
 // Only Angular's application build shuts down its Sass compiler (shutdownSassWorkerPool isn't in
 // @angular/build/private), so a run that never reaches it keeps Node alive. The CLI entries exit
 // here; runBuilder and runRemoteBuilder, which ./internal exports, don't (#237).
-export async function* exitWhenRunEnds(
+export async function* exitAfterRun(
   run: AsyncIterable<BuilderOutput>
 ): AsyncIterable<BuilderOutput> {
   let success = false;
