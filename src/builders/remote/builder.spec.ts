@@ -270,7 +270,7 @@ describe('runRemoteBuilder watch loop', () => {
   });
 
   it('hands every rebuild the assets copied so far', async () => {
-    const copied = new Map([['a.svg', true]]);
+    const copied = new Map([['a.svg', '/ws/a.svg']]);
     vi.mocked(copyAllAssets).mockResolvedValueOnce(copied);
     const builder = startWatch();
     await builder.next();

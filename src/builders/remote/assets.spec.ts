@@ -347,4 +347,34 @@ describe('copyChangedAssets', () => {
     expect(listFiles(out)).toEqual(['robots.txt']);
     expect(output('robots.txt')).toBe('edited');
   });
+
+  describe('when two entries supply one destination', () => {
+    const winner = 'shared/robots/robots.txt';
+    const loser = 'projects/mfe/public/robots.txt';
+    const setup = async () => {
+      write(winner, 'winner');
+      const entries = normalize([...publicFiles, { glob: '**/*', input: 'shared/robots' }]);
+      const copied = await copyAllAssets(entries, out, ws);
+      expect(output('robots.txt')).toBe('winner');
+      return { entries, copied };
+    };
+
+    it('falls back to the other source when the winner is deleted', async () => {
+      const { entries, copied } = await setup();
+      fs.rmSync(source(winner));
+
+      await copyChangedAssets(entries, out, ws, [winner], copied);
+
+      expect(output('robots.txt')).toBe(loser);
+    });
+
+    it('keeps the winner when the other source is edited', async () => {
+      const { entries, copied } = await setup();
+      write(loser, 'edited');
+
+      await copyChangedAssets(entries, out, ws, [loser], copied);
+
+      expect(output('robots.txt')).toBe('winner');
+    });
+  });
 });

@@ -184,22 +184,8 @@ async function resolveAssets(
   return resolved;
 }
 
-// Destination to whether we created it: a file that was already there belongs to federation.
-export type CopiedAssets = Map<string, boolean>;
-
-function removeStaleAssets(
-  outputDir: string,
-  copied: CopiedAssets,
-  resolved: { destination: string }[]
-): void {
-  const current = new Set(resolved.map(asset => asset.destination));
-  for (const [destination, isOurs] of copied) {
-    if (current.has(destination)) continue;
-
-    if (isOurs) fs.rmSync(path.join(outputDir, destination), { force: true });
-    copied.delete(destination);
-  }
-}
+// Destination to source, only for files we created: one that was already there belongs to federation.
+export type CopiedAssets = Map<string, string>;
 
 export async function copyAllAssets(
   entries: NormalizedAssetEntry[],
@@ -219,33 +205,31 @@ export async function copyChangedAssets(
   changedFiles: Iterable<string>,
   copied: CopiedAssets
 ): Promise<void> {
-  if (entries.length === 0) return;
-
   // Also for absolute paths: on Windows core reports C:/ws/a.json, while sources use backslashes.
   const changed = new Set(Array.from(changedFiles, file => path.resolve(workspaceRoot, file)));
 
-  // An input that contains the output would copy it into itself on every rebuild.
-  const resolved = (await resolveAssets(entries, workspaceRoot)).filter(
-    ({ source }) => !isSubDirectory(outputDir, source)
-  );
+  // The last entry wins a shared destination.
+  const resolved = new Map<string, string>();
+  for (const { source, destination } of await resolveAssets(entries, workspaceRoot)) {
+    // An input that contains the output would copy it into itself on every rebuild.
+    if (!isSubDirectory(outputDir, source)) resolved.set(destination, source);
+  }
 
   // Before copying: on a case-insensitive disk, Logo.svg and its rename logo.svg are one file.
-  removeStaleAssets(outputDir, copied, resolved);
+  for (const destination of copied.keys()) {
+    if (resolved.has(destination)) continue;
+    fs.rmSync(path.join(outputDir, destination), { force: true });
+    copied.delete(destination);
+  }
 
-  const previous = new Set(copied.keys());
-  const createdDirs = new Set<string>();
-  for (const { source, destination } of resolved) {
-    if (previous.has(destination) && !changed.has(source)) continue;
+  for (const [destination, source] of resolved) {
+    if (copied.get(destination) === source && !changed.has(source)) continue;
 
     const dest = path.join(outputDir, destination);
-    const dir = path.dirname(dest);
-    if (!createdDirs.has(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-      createdDirs.add(dir);
-    }
-    const isOurs = copied.get(destination) ?? !fs.existsSync(dest);
+    const isOurs = copied.has(destination) || !fs.existsSync(dest);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
-    copied.set(destination, isOurs);
+    if (isOurs) copied.set(destination, source);
   }
 }
 
