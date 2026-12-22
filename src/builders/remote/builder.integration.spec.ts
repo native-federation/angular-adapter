@@ -222,25 +222,33 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       await Promise.race([run.return?.(), delay(5_000, undefined, { ref: false })]);
     });
 
-    // Asks for the next result before saving, so the builder is already waiting for the change.
-    const save = async (file: string, content: string) => {
-      const result = run.next();
+    // Late events for the new fixture can cause a rebuild of their own, so the first result after a
+    // save isn't always the save's.
+    const saveUntil = async (
+      file: string,
+      content: string,
+      isDone: (result: BuilderOutput) => boolean
+    ) => {
       write(file, content);
-      return (await result).value;
+      while (!isDone((await run.next()).value));
     };
 
     it('recovers from a broken template', async () => {
-      expect(await save('mfe/src/cmp.html', '<p>edited</p>')).toEqual({ success: true });
-      expect(readExposedModule()).toContain('edited');
-
-      expect(await save('mfe/src/cmp.html', '<p>{{ missing }}</p>')).toEqual({ success: false });
-
-      expect(await save('mfe/src/cmp.html', '<p>fixed</p>')).toEqual({ success: true });
-      expect(readExposedModule()).toContain('fixed');
+      await saveUntil('mfe/src/cmp.html', '<p>edited</p>', () =>
+        readExposedModule().includes('edited')
+      );
+      await saveUntil('mfe/src/cmp.html', '<p>{{ missing }}</p>', result => !result.success);
+      await saveUntil(
+        'mfe/src/cmp.html',
+        '<p>fixed</p>',
+        result => result.success && readExposedModule().includes('fixed')
+      );
     });
 
     it('copies an added asset', async () => {
-      expect(await save('mfe/public/added.txt', 'added asset')).toEqual({ success: true });
+      await saveUntil('mfe/public/added.txt', 'added asset', () =>
+        fs.existsSync(remoteOutput('added.txt'))
+      );
       expect(fs.readFileSync(remoteOutput('added.txt'), 'utf8')).toBe('added asset');
     });
   });
