@@ -162,7 +162,8 @@ async function resolveAssetEntry(
     followSymbolicLinks: entry.followSymlinks ?? false,
   });
 
-  return files.map(file => {
+  // Deviation: sorted, as the glob order varies and flattened files can share a destination.
+  return files.sort().map(file => {
     const destination = path.join(entry.output, entry.flatten ? path.basename(file) : file);
     if (destination === '..' || destination.startsWith(`..${path.sep}`)) {
       throw new Error('An asset cannot be written to a location outside of the output path.');
@@ -184,53 +185,56 @@ async function resolveAssets(
   return resolved;
 }
 
-async function writeAssets(
-  entries: NormalizedAssetEntry[],
-  outputDir: string,
-  workspaceRoot: string,
-  changed?: Set<string>
-): Promise<void> {
-  if (entries.length === 0) return;
+// Destination to source, only for files we created: one that was already there belongs to federation.
+export type CopiedAssets = Map<string, string>;
 
-  const resolved = await resolveAssets(entries, workspaceRoot);
-
-  const createdDirs = new Set<string>();
-  for (const { source, destination } of resolved) {
-    if (changed && !changed.has(source)) continue;
-
-    const dest = path.join(outputDir, destination);
-    const dir = path.dirname(dest);
-    if (!createdDirs.has(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-      createdDirs.add(dir);
-    }
-    fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
-  }
-}
-
-export function copyAllAssets(
+export async function copyAllAssets(
   entries: NormalizedAssetEntry[],
   outputDir: string,
   workspaceRoot: string
-): Promise<void> {
-  return writeAssets(entries, outputDir, workspaceRoot);
+): Promise<CopiedAssets> {
+  const copied: CopiedAssets = new Map();
+  await copyChangedAssets(entries, outputDir, workspaceRoot, [], copied);
+  return copied;
 }
 
-export function copyChangedAssets(
+// Updates `copied` per file, so it still matches the output when a rebuild fails halfway.
+export async function copyChangedAssets(
   entries: NormalizedAssetEntry[],
   outputDir: string,
   workspaceRoot: string,
-  changedFiles: Iterable<string>
+  changedFiles: Iterable<string>,
+  copied: CopiedAssets
 ): Promise<void> {
-  if (entries.length === 0) return Promise.resolve();
+  // Also for absolute paths: on Windows core reports C:/ws/a.json, while sources use backslashes.
+  const changed = new Set(Array.from(changedFiles, file => path.resolve(workspaceRoot, file)));
 
-  const changed = new Set<string>();
-  for (const file of changedFiles) {
-    changed.add(path.isAbsolute(file) ? file : path.resolve(workspaceRoot, file));
+  // The last entry wins a shared destination.
+  const resolved = new Map<string, string>();
+  for (const { source, destination } of await resolveAssets(entries, workspaceRoot)) {
+    // An input that contains the output would copy it into itself on every rebuild.
+    if (!isSubDirectory(outputDir, source)) resolved.set(destination, source);
   }
-  if (changed.size === 0) return Promise.resolve();
 
-  return writeAssets(entries, outputDir, workspaceRoot, changed);
+  // Before copying: on a case-insensitive disk, Logo.svg and its rename logo.svg are one file.
+  for (const destination of copied.keys()) {
+    if (resolved.has(destination)) continue;
+    fs.rmSync(path.join(outputDir, destination), { force: true });
+    copied.delete(destination);
+  }
+
+  for (const [destination, source] of resolved) {
+    if (copied.get(destination) === source && !changed.has(source)) continue;
+
+    const dest = path.join(outputDir, destination);
+    const isOurs = copied.has(destination) || !fs.existsSync(dest);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    // A copy keeps the source's mode, so a read-only one can't be overwritten.
+    fs.rmSync(dest, { force: true });
+    copied.delete(destination);
+    fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
+    if (isOurs) copied.set(destination, source);
+  }
 }
 
 export function getAssetWatchDirs(

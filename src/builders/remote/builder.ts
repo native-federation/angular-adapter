@@ -179,7 +179,11 @@ export async function* runRemoteBuilder(
       return;
     }
 
-    await copyAllAssets(assetEntries, absoluteBrowserOutput, context.workspaceRoot);
+    const copiedAssets = await copyAllAssets(
+      assetEntries,
+      absoluteBrowserOutput,
+      context.workspaceRoot
+    );
     syncFederationWatcher();
 
     yield { success: true };
@@ -212,7 +216,8 @@ export async function* runRemoteBuilder(
           assetEntries,
           absoluteBrowserOutput,
           context.workspaceRoot,
-          changedFiles
+          changedFiles,
+          copiedAssets
         );
 
         syncFederationWatcher();

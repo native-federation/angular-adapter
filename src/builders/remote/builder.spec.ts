@@ -103,7 +103,7 @@ vi.mock('./resolve-ng-options.js', () => ({
 vi.mock('./output-path.js', () => ({ resolveBrowserOutputPath: () => 'dist/remote' }));
 vi.mock('./infer-config-path.js', () => ({ inferFederationConfigPath: () => 'federation.config.js' }));
 vi.mock('./assets.js', () => ({
-  copyAllAssets: vi.fn(async () => {}),
+  copyAllAssets: vi.fn(async () => new Map()),
   copyChangedAssets: vi.fn(async () => {}),
   getAssetWatchDirs: () => [],
   normalizeRemoteAssetEntries: () => [],
@@ -266,6 +266,27 @@ describe('runRemoteBuilder watch loop', () => {
     fireDebounce();
     expect((await builder.next()).value).toEqual({ success: true });
     expect(rebuiltPaths()).toEqual([['/ws/a.svg'], ['/ws/a.svg', '/ws/b.ts']]);
+    await builder.return?.();
+  });
+
+  it('hands every rebuild the assets copied so far', async () => {
+    const copied = new Map([['a.svg', '/ws/a.svg']]);
+    vi.mocked(copyAllAssets).mockResolvedValueOnce(copied);
+    const builder = startWatch();
+    await builder.next();
+
+    save('/ws/a.svg');
+    fireDebounce();
+    await builder.next();
+
+    const [, output, workspaceRoot, changedFiles, passed] =
+      vi.mocked(copyChangedAssets).mock.calls[0]!;
+    expect([output, workspaceRoot, changedFiles]).toEqual([
+      path.resolve('/ws/dist/remote'),
+      '/ws',
+      ['/ws/a.svg'],
+    ]);
+    expect(passed).toBe(copied);
     await builder.return?.();
   });
 

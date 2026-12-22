@@ -199,20 +199,224 @@ describe('symlinked asset directories', () => {
 });
 
 describe('copyChangedAssets', () => {
+  const normalize = (assets: Parameters<typeof normalizeRemoteAssetEntries>[0]) =>
+    normalizeRemoteAssetEntries(assets, ws, 'projects/mfe', 'projects/mfe/src');
+  const publicFiles = [{ glob: '**/*', input: 'projects/mfe/public' }];
+  const source = (rel: string) => path.join(ws, rel);
+  const output = (rel: string) => fs.readFileSync(path.join(out, rel), 'utf8');
+
   it('copies only the changed files', async () => {
-    const entries = normalizeRemoteAssetEntries(patterns, ws, 'projects/mfe', 'projects/mfe/src');
+    const entries = normalize(patterns);
+    const copied = await copyAllAssets(entries, out, ws);
+    write('projects/mfe/src/assets/logo.svg', 'edited');
+    write('projects/mfe/src/favicon.ico', 'edited, not reported');
 
-    await copyChangedAssets(entries, out, ws, ['projects/mfe/src/assets/logo.svg']);
+    await copyChangedAssets(entries, out, ws, ['projects/mfe/src/assets/logo.svg'], copied);
 
-    expect(listFiles(out)).toEqual(['assets/logo.svg']);
+    expect(output('assets/logo.svg')).toBe('edited');
+    expect(output('favicon.ico')).toBe('projects/mfe/src/favicon.ico');
   });
 
   it('copies a changed file matched by a literal glob', async () => {
-    const entries = normalizeRemoteAssetEntries(patterns, ws, 'projects/mfe', 'projects/mfe/src');
+    const entries = normalize(patterns);
+    const copied = await copyAllAssets(entries, out, ws);
+    write('projects/mfe/public/robots.txt', 'edited');
 
-    await copyChangedAssets(entries, out, ws, ['projects/mfe/public/robots.txt']);
+    await copyChangedAssets(entries, out, ws, ['projects/mfe/public/robots.txt'], copied);
 
     // Matched by the `**/*`, the flattened `**/*.txt` and the literal `robots.txt` entries.
-    expect(listFiles(out)).toEqual(['literal/robots.txt', 'robots.txt', 'static/robots.txt']);
+    for (const file of ['literal/robots.txt', 'robots.txt', 'static/robots.txt']) {
+      expect(output(file)).toBe('edited');
+    }
+  });
+
+  // Stands in for Windows, where core reports C:/ws/a.json for C:\ws\a.json: an absolute path
+  // spelled differently from ours. Core doesn't report this spelling on Linux.
+  it('copies a changed file reported with another spelling of its absolute path', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    write('projects/mfe/public/robots.txt', 'edited');
+
+    await copyChangedAssets(entries, out, ws, [`${ws}/projects/./mfe/public/robots.txt`], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
+  // The next specs report no changed files: neither removing nor adding relies on events.
+  it('removes a deleted asset', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    fs.rmSync(source('projects/mfe/public/robots.txt'));
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(listFiles(out)).toEqual(['nested/a.txt']);
+  });
+
+  it('removes the assets of a deleted folder, also when it is the entry input', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+
+    fs.rmSync(source('projects/mfe/public/nested'), { recursive: true });
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual(['robots.txt']);
+
+    fs.rmSync(source('projects/mfe/public'), { recursive: true });
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual([]);
+  });
+
+  it('moves a renamed asset, also back to its first name', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    const [before, after] = ['robots.txt', 'renamed.txt'].map(f => source(`projects/mfe/public/${f}`));
+
+    fs.renameSync(before!, after!);
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual(['nested/a.txt', 'renamed.txt']);
+
+    fs.renameSync(after!, before!);
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual(['nested/a.txt', 'robots.txt']);
+  });
+
+  it('keeps a destination that another entry still supplies', async () => {
+    write('shared/robots/robots.txt');
+    const entries = normalize([
+      ...publicFiles,
+      { glob: '**/*', input: 'shared/robots' },
+    ]);
+    const copied = await copyAllAssets(entries, out, ws);
+    fs.rmSync(source('projects/mfe/public/robots.txt'));
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual(['nested/a.txt', 'robots.txt']);
+
+    fs.rmSync(source('shared/robots/robots.txt'));
+    await copyChangedAssets(entries, out, ws, [], copied);
+    expect(listFiles(out)).toEqual(['nested/a.txt']);
+  });
+
+  // Federation builds before the first copy, and doesn't write an unchanged shared bundle again.
+  it('never removes a federation file that an asset shares its name with', async () => {
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(out, 'shared.js'), 'federation');
+    write('projects/mfe/public/shared.js', 'asset');
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    fs.rmSync(source('projects/mfe/public/shared.js'));
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(listFiles(out)).toContain('shared.js');
+  });
+
+  it('does not copy the output into itself', async () => {
+    write('dist/remoteEntry.json');
+    const entries = normalize([{ glob: '**/*.json', input: '.' }]);
+    const copied = await copyAllAssets(entries, out, ws);
+    const afterFirstCopy = listFiles(out);
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(afterFirstCopy).toEqual(['projects/mfe/src/assets/i18n/en.json', 'remoteEntry.json']);
+    expect(listFiles(out)).toEqual(afterFirstCopy);
+  });
+
+  it('removes an asset that a failed rebuild had already copied', async () => {
+    // Entries are copied in order, so the added file is copied before robots.txt fails.
+    const entries = normalize([
+      { glob: '**/*', input: 'shared/added' },
+      { glob: 'robots.txt', input: 'projects/mfe/public' },
+    ]);
+    const copied = await copyAllAssets(entries, out, ws);
+
+    write('shared/added/new.txt');
+    write('projects/mfe/public/robots.txt', 'edited');
+    // A folder in the way of robots.txt makes its copy throw.
+    fs.rmSync(path.join(out, 'robots.txt'));
+    fs.mkdirSync(path.join(out, 'robots.txt'));
+    const changed = ['projects/mfe/public/robots.txt'];
+    await expect(copyChangedAssets(entries, out, ws, changed, copied)).rejects.toThrow();
+    expect(listFiles(out)).toEqual(['new.txt']);
+
+    fs.rmdirSync(path.join(out, 'robots.txt'));
+    fs.rmSync(source('shared/added/new.txt'));
+    await copyChangedAssets(entries, out, ws, changed, copied);
+
+    expect(listFiles(out)).toEqual(['robots.txt']);
+    expect(output('robots.txt')).toBe('edited');
+  });
+
+  // tinyglobby returns the files in a varying order, so one rebuild could pass by luck.
+  it('keeps one winner when flattened files share a name', async () => {
+    for (const dir of ['a', 'b', 'c']) write(`icons/${dir}/icon.svg`, dir);
+    const entries = normalize([{ glob: '**/*', input: 'icons', output: '/', flatten: true }]);
+    const copied = await copyAllAssets(entries, out, ws);
+
+    const contents = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      await copyChangedAssets(entries, out, ws, [], copied);
+      contents.add(output('icon.svg'));
+    }
+
+    expect([...contents]).toEqual(['c']);
+  });
+
+  it('replaces the copy of a read-only asset', async () => {
+    const robots = 'projects/mfe/public/robots.txt';
+    fs.chmodSync(source(robots), 0o444);
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    fs.rmSync(source(robots));
+    write(robots, 'edited');
+
+    await copyChangedAssets(entries, out, ws, [robots], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
+  it('restores an asset whose copy failed, without another change', async () => {
+    const robots = 'projects/mfe/public/robots.txt';
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    write(robots, 'edited');
+    fs.chmodSync(source(robots), 0o000);
+    await expect(copyChangedAssets(entries, out, ws, [robots], copied)).rejects.toThrow();
+    fs.chmodSync(source(robots), 0o644);
+
+    await copyChangedAssets(entries, out, ws, [], copied);
+
+    expect(output('robots.txt')).toBe('edited');
+  });
+
+  describe('when two entries supply one destination', () => {
+    const winner = 'shared/robots/robots.txt';
+    const loser = 'projects/mfe/public/robots.txt';
+    const setup = async () => {
+      write(winner, 'winner');
+      const entries = normalize([...publicFiles, { glob: '**/*', input: 'shared/robots' }]);
+      const copied = await copyAllAssets(entries, out, ws);
+      expect(output('robots.txt')).toBe('winner');
+      return { entries, copied };
+    };
+
+    it('falls back to the other source when the winner is deleted', async () => {
+      const { entries, copied } = await setup();
+      fs.rmSync(source(winner));
+
+      await copyChangedAssets(entries, out, ws, [winner], copied);
+
+      expect(output('robots.txt')).toBe(loser);
+    });
+
+    it('keeps the winner when the other source is edited', async () => {
+      const { entries, copied } = await setup();
+      write(loser, 'edited');
+
+      await copyChangedAssets(entries, out, ws, [loser], copied);
+
+      expect(output('robots.txt')).toBe('winner');
+    });
   });
 });
