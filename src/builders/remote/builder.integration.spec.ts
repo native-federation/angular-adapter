@@ -2,6 +2,7 @@ import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { setTimeout as delay } from 'timers/promises';
 
 import { runBuilder } from '../build/builder.js';
 import type { NfBuilderSchema } from '../build/schema.js';
@@ -10,8 +11,9 @@ import type { NfRemoteBuilderSchema } from './schema.js';
 
 // Real builds of a small workspace, which the mocks in builder.spec.ts cannot cover.
 // Each fixture part exercises an option the remote builder has to forward itself: the mapped lib
-// (tsconfig paths), environment.ts (fileReplacements), the scss (includePaths), FLAG (define) and
-// the async method (polyfills: with Zone.js, async/await is downleveled).
+// (tsconfig paths), environment.ts (fileReplacements), cmp.scss (includePaths), the inline styles
+// (inlineStyleLanguage), FLAG (define) and the async method (polyfills: with Zone.js, async/await
+// is downleveled).
 const fixture: Record<string, string> = {
   'package.json': JSON.stringify({ type: 'module', dependencies: { '@angular/core': '*' } }),
   'tsconfig.json': JSON.stringify({
@@ -61,7 +63,12 @@ const fixture: Record<string, string> = {
     import { label } from '@ws/ui';
     import { environment } from './environment';
     declare const FLAG: string;
-    @Component({ selector: 'x-cmp', templateUrl: './cmp.html', styleUrl: './cmp.scss' })
+    @Component({
+      selector: 'x-cmp',
+      templateUrl: './cmp.html',
+      styleUrl: './cmp.scss',
+      styles: '$gap: 7px; p { b { margin: $gap; } }',
+    })
     export class Cmp {
       text = label + environment + FLAG;
       async load() { await Promise.resolve(); }
@@ -80,8 +87,12 @@ const remoteOptions = {
     { replace: 'mfe/src/environment.ts', with: 'mfe/src/environment.prod.ts' },
   ],
   stylePreprocessorOptions: { includePaths: ['styles'] },
+  inlineStyleLanguage: 'scss' as const,
   define: { FLAG: '"flag-defined"' },
 };
+
+// What build emits for Angular's own application, next to the federation artifacts.
+const APPLICATION_FILE = /^(index\.html|(main|polyfills|chunk-\w+)\.js(\.map)?)$/;
 
 // Not concurrent: both builders register their adapter globally through setBuildAdapter.
 describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
@@ -147,7 +158,6 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     { setup: 'dev-like', sourceMap: true, optimization: false },
     { setup: 'prod-like', sourceMap: false, optimization: true },
   ])('emits the same files as the build builder ($setup)', async ({ sourceMap, optimization }) => {
-    const { assets, polyfills, fileReplacements, stylePreprocessorOptions, define } = remoteOptions;
     const buildContext = createContext({
       browser: 'mfe/src/main.ts',
       index: 'mfe/src/index.html',
@@ -156,11 +166,12 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       progress: false,
       sourceMap,
       optimization,
-      assets,
-      polyfills,
-      fileReplacements,
-      stylePreprocessorOptions,
-      define,
+      assets: remoteOptions.assets,
+      polyfills: remoteOptions.polyfills,
+      fileReplacements: remoteOptions.fileReplacements,
+      stylePreprocessorOptions: remoteOptions.stylePreprocessorOptions,
+      inlineStyleLanguage: remoteOptions.inlineStyleLanguage,
+      define: remoteOptions.define,
     });
     const buildOptions = {
       projectName: 'mfe',
@@ -172,16 +183,20 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     expect(await collect(runRemote({ sourceMap, optimization }))).toEqual([true]);
     expect(await collect(runBuilder(buildOptions, buildContext))).toEqual([true]);
 
-    const emitted = fs.readdirSync(remoteOutput(''));
-    const differing = emitted.filter(file => {
-      const buildFile = path.join(workspaceRoot, 'dist/build/browser', file);
-      return (
-        !fs.existsSync(buildFile) ||
-        !fs.readFileSync(remoteOutput(file)).equals(fs.readFileSync(buildFile))
-      );
-    });
+    const buildOutput = path.join(workspaceRoot, 'dist/build/browser');
+    const remoteFiles = fs.readdirSync(remoteOutput(''));
+    const buildFiles = fs.readdirSync(buildOutput);
+    const missing = buildFiles.filter(
+      file => !remoteFiles.includes(file) && !APPLICATION_FILE.test(file)
+    );
+    const differing = remoteFiles.filter(
+      file =>
+        !buildFiles.includes(file) ||
+        !fs.readFileSync(remoteOutput(file)).equals(fs.readFileSync(path.join(buildOutput, file)))
+    );
 
     expect(readExposedModule()).toContain('flag-defined');
+    expect(missing).toEqual([]);
     expect(differing).toEqual([]);
   });
 
@@ -200,10 +215,11 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     beforeEach(async () => {
       run = runRemote({ watch: true })[Symbol.asyncIterator]();
       expect((await run.next()).value).toEqual({ success: true });
-    });
+    }, 60_000);
 
+    // return() waits for a pending next(), which never settles when a save goes unnoticed.
     afterEach(async () => {
-      await run.return?.();
+      await Promise.race([run.return?.(), delay(5_000, undefined, { ref: false })]);
     });
 
     // Asks for the next result before saving, so the builder is already waiting for the change.
