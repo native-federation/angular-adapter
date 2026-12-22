@@ -117,23 +117,62 @@
       }
     },
     "sourceMap": {
-      "description": "Enable or configure source maps.",
+      "description": "Enable or configure source maps. Same shape and nested defaults as @angular/build:application 'sourceMap'.",
       "oneOf": [
         { "type": "boolean" },
         {
           "type": "object",
           "properties": {
-            "scripts": { "type": "boolean" },
-            "styles": { "type": "boolean" },
-            "hidden": { "type": "boolean" },
-            "vendor": { "type": "boolean" }
-          }
+            "scripts": { "type": "boolean", "default": true },
+            "styles": { "type": "boolean", "default": true },
+            "hidden": { "type": "boolean", "default": false },
+            "vendor": { "type": "boolean", "default": false },
+            "sourcesContent": { "type": "boolean", "default": true }
+          },
+          "additionalProperties": false
         }
       ]
     },
     "optimization": {
-      "description": "Enable or configure optimizations.",
-      "oneOf": [{ "type": "boolean" }, { "type": "object" }]
+      "description": "Enable or configure optimizations. Same shape and nested defaults as @angular/build:application 'optimization'.",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "properties": {
+            "scripts": { "type": "boolean", "default": true },
+            "styles": {
+              "default": true,
+              "oneOf": [
+                { "type": "boolean" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "minify": { "type": "boolean", "default": true },
+                    "inlineCritical": { "type": "boolean", "default": true },
+                    "removeSpecialComments": { "type": "boolean", "default": true }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "fonts": {
+              "default": true,
+              "oneOf": [
+                { "type": "boolean" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inline": { "type": "boolean", "default": true }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "preserveSymlinks": {
       "type": "boolean",
@@ -143,6 +182,18 @@
       "type": "object",
       "additionalProperties": { "type": "string" },
       "description": "Global identifiers to replace at build time, in exposed modules and shared externals. String values must be put in quotes."
+    },
+    "loader": {
+      "type": "object",
+      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'. The URLs that 'file' emits are relative to the host page, so they don't load from a remote on another origin; prefer 'dataurl' or 'text' there.",
+      "patternProperties": {
+        "^\\.\\S+$": { "enum": ["text", "binary", "file", "dataurl", "base64", "empty"] }
+      }
+    },
+    "conditions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Custom conditions for resolving the imports inside exposed modules and shared externals; they don't change which entry point of a shared package is published. They replace the defaults ['module', 'development'/'production']; an empty list keeps those."
     },
     "polyfills": {
       "type": "array",
