@@ -40,4 +40,26 @@ describe('resolveNgBuilderOptions', () => {
 
     expect(ngBuilderOptions.define).toEqual({ FEATURE_X: 'false' });
   });
+
+  it('forwards loader', async () => {
+    const { ngBuilderOptions } = await scriptSettingsFor({ loader: { '.svg': 'text' } });
+
+    expect(ngBuilderOptions.loader).toEqual({ '.svg': 'text' });
+  });
+
+  it('forwards conditions, which replace the default ones', async () => {
+    const { script } = await scriptSettingsFor({ conditions: ['custom'] });
+
+    expect(script.conditions).toEqual(['es2015', 'es2020', 'custom']);
+  });
+
+  // Through the CLI, an unset schema array arrives as [].
+  it.each([
+    { optimization: true, condition: 'production' },
+    { optimization: false, condition: 'development' },
+  ])('keeps the $condition condition for empty conditions', async ({ optimization, condition }) => {
+    const { script } = await scriptSettingsFor({ optimization, conditions: [] });
+
+    expect(script.conditions).toEqual(['es2015', 'es2020', 'module', condition]);
+  });
 });

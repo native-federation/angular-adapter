@@ -40,6 +40,9 @@ export async function resolveNgBuilderOptions(
     preserveSymlinks: remote.preserveSymlinks,
     polyfills: remote.polyfills,
     define: remote.define,
+    loader: remote.loader,
+    // The CLI fills in [] for an unset array, which would drop the production/development condition.
+    conditions: remote.conditions?.length ? remote.conditions : undefined,
   } as ApplicationBuilderOptions;
 
   return { ngBuilderOptions, projectRoot, projectSourceRoot };

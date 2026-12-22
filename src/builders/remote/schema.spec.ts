@@ -49,7 +49,8 @@ async function applySchema(options: object): Promise<Record<string, unknown>> {
 }
 
 describe('remote schema', () => {
-  it.each(['sourceMap', 'optimization'])('%s matches @angular/build:application', option => {
+  const copiedOptions = ['sourceMap', 'optimization', 'loader', 'conditions'];
+  it.each(copiedOptions)('%s matches @angular/build:application', option => {
     // The top-level default stays our own: an omitted option is normalized by the bundler.
     const { default: _default, ...entry } = angular.properties[option]!;
 

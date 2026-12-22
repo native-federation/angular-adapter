@@ -26,6 +26,8 @@ export interface NfRemoteBuilderSchema extends JsonObject {
   preserveSymlinks?: ApplicationBuilderOptions['preserveSymlinks'];
   polyfills?: ApplicationBuilderOptions['polyfills'];
   define?: ApplicationBuilderOptions['define'];
+  loader?: ApplicationBuilderOptions['loader'];
+  conditions?: ApplicationBuilderOptions['conditions'];
 }
 
 export type NfRemoteInternalOptions = { plugins?: Plugin[] };

@@ -183,6 +183,18 @@
       "additionalProperties": { "type": "string" },
       "description": "Global identifiers to replace at build time, in exposed modules and shared externals. String values must be put in quotes."
     },
+    "loader": {
+      "type": "object",
+      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'.",
+      "patternProperties": {
+        "^\\.\\S+$": { "enum": ["text", "binary", "file", "dataurl", "base64", "empty"] }
+      }
+    },
+    "conditions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Custom conditions for resolving package exports/imports, in exposed modules and shared externals. They replace the defaults ['module', 'development'/'production']; an empty list keeps those."
+    },
     "polyfills": {
       "type": "array",
       "items": { "type": "string" },
