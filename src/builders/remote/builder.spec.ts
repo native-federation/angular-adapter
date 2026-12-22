@@ -5,6 +5,7 @@ import { buildForFederation, rebuildForFederation } from '@softarc/native-federa
 import { AbortedError } from '@softarc/native-federation/internal';
 import type { Mock, MockInstance } from 'vitest';
 
+import { copyAllAssets } from './assets.js';
 import runRemoteBuilderAndExit, { runRemoteBuilder } from './builder.js';
 import type * as ChangeWatcherModule from './change-watcher.js';
 import type { NfRemoteBuilderSchema } from './schema.js';
@@ -99,7 +100,7 @@ vi.mock('./resolve-ng-options.js', () => ({
 vi.mock('./output-path.js', () => ({ resolveBrowserOutputPath: () => 'dist/remote' }));
 vi.mock('./infer-config-path.js', () => ({ inferFederationConfigPath: () => 'federation.config.js' }));
 vi.mock('./assets.js', () => ({
-  copyAllAssets: async () => {},
+  copyAllAssets: vi.fn(async () => {}),
   copyChangedAssets: async () => {},
   getAssetWatchDirs: () => [],
   normalizeRemoteAssetEntries: () => [],
@@ -316,6 +317,16 @@ describe('runRemoteBuilder failed federation build', () => {
     expect(await runOnce(runRemoteBuilder(watchOptions, context))).toEqual([{ success: false }]);
 
     expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
+    expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
+    expect(adapter.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('cleans up when copying the assets throws', async () => {
+    vi.mocked(copyAllAssets).mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    const watchOptions = { ...options, watch: true, rebuildDelay: 10 };
+
+    await expect(runOnce(runRemoteBuilder(watchOptions, context))).rejects.toThrow('EACCES');
+
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
     expect(adapter.dispose).toHaveBeenCalledOnce();
   });
