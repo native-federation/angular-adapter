@@ -184,19 +184,64 @@ async function resolveAssets(
   return resolved;
 }
 
-async function writeAssets(
+// Destination to the stamp of the copy we left there.
+export type CopiedAssets = Map<string, string | undefined>;
+
+function stampOf(file: string): string | undefined {
+  const stats = fs.statSync(file, { throwIfNoEntry: false });
+  return stats && `${stats.mtimeMs}:${stats.size}`;
+}
+
+function removeStaleAssets(
+  outputDir: string,
+  copied: CopiedAssets,
+  resolved: { destination: string }[]
+): void {
+  const current = new Set(resolved.map(asset => asset.destination));
+  for (const [destination, stamp] of copied) {
+    if (current.has(destination)) continue;
+
+    const dest = path.join(outputDir, destination);
+    // Another stamp means federation has written its own file there since, e.g. remoteEntry.json.
+    if (stampOf(dest) === stamp) fs.rmSync(dest, { force: true });
+    copied.delete(destination);
+  }
+}
+
+export async function copyAllAssets(
+  entries: NormalizedAssetEntry[],
+  outputDir: string,
+  workspaceRoot: string
+): Promise<CopiedAssets> {
+  const copied: CopiedAssets = new Map();
+  await copyChangedAssets(entries, outputDir, workspaceRoot, [], copied);
+  return copied;
+}
+
+// Updates `copied` per file, so it still matches the output when a rebuild fails halfway.
+export async function copyChangedAssets(
   entries: NormalizedAssetEntry[],
   outputDir: string,
   workspaceRoot: string,
-  changed?: Set<string>
+  changedFiles: Iterable<string>,
+  copied: CopiedAssets
 ): Promise<void> {
   if (entries.length === 0) return;
 
+  const changed = new Set<string>();
+  for (const file of changedFiles) {
+    changed.add(path.isAbsolute(file) ? file : path.resolve(workspaceRoot, file));
+  }
+
   const resolved = await resolveAssets(entries, workspaceRoot);
 
+  // Before copying: on a case-insensitive disk, Logo.svg and its rename logo.svg are one file.
+  removeStaleAssets(outputDir, copied, resolved);
+
+  const previous = new Set(copied.keys());
   const createdDirs = new Set<string>();
   for (const { source, destination } of resolved) {
-    if (changed && !changed.has(source)) continue;
+    if (previous.has(destination) && !changed.has(source)) continue;
 
     const dest = path.join(outputDir, destination);
     const dir = path.dirname(dest);
@@ -205,32 +250,8 @@ async function writeAssets(
       createdDirs.add(dir);
     }
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
+    copied.set(destination, stampOf(dest));
   }
-}
-
-export function copyAllAssets(
-  entries: NormalizedAssetEntry[],
-  outputDir: string,
-  workspaceRoot: string
-): Promise<void> {
-  return writeAssets(entries, outputDir, workspaceRoot);
-}
-
-export function copyChangedAssets(
-  entries: NormalizedAssetEntry[],
-  outputDir: string,
-  workspaceRoot: string,
-  changedFiles: Iterable<string>
-): Promise<void> {
-  if (entries.length === 0) return Promise.resolve();
-
-  const changed = new Set<string>();
-  for (const file of changedFiles) {
-    changed.add(path.isAbsolute(file) ? file : path.resolve(workspaceRoot, file));
-  }
-  if (changed.size === 0) return Promise.resolve();
-
-  return writeAssets(entries, outputDir, workspaceRoot, changed);
 }
 
 export function getAssetWatchDirs(
