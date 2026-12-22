@@ -271,6 +271,7 @@ export async function* runBuilder(
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
   const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
+  const start = process.hrtime();
   const normalized = await normalizeFederationOptions(
     {
       projectName: nfBuilderOptions.projectName,
@@ -300,7 +301,6 @@ export async function* runBuilder(
 
   const activateSsr = nfBuilderOptions.ssr && !nfBuilderOptions.dev;
 
-  const start = process.hrtime();
   logger.measure(start, "To load the federation config.");
 
   const externals = getExternals(normalized.config);

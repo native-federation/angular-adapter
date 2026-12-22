@@ -47,13 +47,7 @@ import {
   normalizeRemoteAssetEntries,
 } from './assets.js';
 
-/**
- * THIS BUILDER IS EXPERIMENTAL AND MIGHT CHANGE OVER TIME
- *
- * @param nfBuilderOptions
- * @param context
- */
-
+/** @experimental */
 export async function* runRemoteBuilder(
   nfBuilderOptions: NfRemoteBuilderSchema & NfRemoteInternalOptions,
   builderContext: BuilderContext
@@ -98,6 +92,7 @@ export async function* runRemoteBuilder(
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
   const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
+  const start = process.hrtime();
   const normalized = await normalizeFederationOptions(
     {
       projectName: nfBuilderOptions.projectName,
@@ -124,7 +119,6 @@ export async function* runRemoteBuilder(
   checkForInvalidImports(Object.keys(normalized.config.shared), 'externals');
   warnFlatExternals(normalized.config);
 
-  const start = process.hrtime();
   logger.measure(start, 'To load the federation config.');
 
   const externals = getExternals(normalized.config);
@@ -254,21 +248,12 @@ export async function* runRemoteBuilder(
       // Every wake should bring a path (#239); skip rather than rewrite unchanged output if not.
       if (changeWatcher.pendingPaths.size === 0) continue;
 
-      // The freshly-reset change promise doubles as the interrupt signal: if a
-      // newer (debounced) change lands while this rebuild is in flight, abort it
-      // and loop to fold the new paths in — mirroring how the `build` builder
-      // passes Angular's next output as the interrupt to RebuildQueue.track.
-      // Without this, RebuildQueue's AbortSignal is never triggered and a stale
-      // rebuild must finish before a fresh save is picked up.
+      // A newer change aborts the running rebuild; the next one includes its paths.
       const interruptPromise = changeWatcher.waitForChange();
 
       const trackResult = await rebuildQueue.track(runFederationRebuild, interruptPromise);
 
-      // Mirrors the build builder's trackResult handling, minus the iterator pump:
-      // there the 'interrupted' branch feeds Angular's next output back into the
-      // loop, whereas here the new change has already resolved the current change
-      // promise, so the next loop iteration picks it up immediately. The aborted
-      // build left its paths in pendingPaths, so nothing is lost.
+      // An interrupted rebuild leaves its paths in pendingPaths, and the next iteration takes them.
       if (trackResult.type === 'completed' && !trackResult.result.cancelled) {
         yield { success: trackResult.result.success };
       }
