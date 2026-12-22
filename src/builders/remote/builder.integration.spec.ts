@@ -11,9 +11,9 @@ import type { NfRemoteBuilderSchema } from './schema.js';
 
 // Real builds of a small workspace, which the mocks in builder.spec.ts cannot cover.
 // Each fixture part exercises an option the remote builder has to forward itself: the mapped lib
-// (tsconfig paths), environment.ts (fileReplacements), cmp.scss (includePaths), the inline styles
-// (inlineStyleLanguage), FLAG (define) and the async method (polyfills: with Zone.js, async/await
-// is downleveled).
+// (tsconfig paths), environment.ts (fileReplacements), theme-user.scss (includePaths), the inline
+// styles (inlineStyleLanguage), FLAG (define) and the async method (polyfills: with Zone.js,
+// async/await is downleveled).
 const fixture: Record<string, string> = {
   'package.json': JSON.stringify({ type: 'module', dependencies: { '@angular/core': '*' } }),
   'tsconfig.json': JSON.stringify({
@@ -57,7 +57,8 @@ const fixture: Record<string, string> = {
   'mfe/src/environment.ts': `export const environment = 'env-default';`,
   'mfe/src/environment.prod.ts': `export const environment = 'env-replaced';`,
   'mfe/src/cmp.html': '<p>{{ text }}</p>',
-  'mfe/src/cmp.scss': `@use 'theme'; p { color: theme.$color; }`,
+  // Not cmp.scss: its source map would share the name cmp.css.map with the inline styles' map.
+  'mfe/src/theme-user.scss': `@use 'theme'; p { color: theme.$color; }`,
   'mfe/src/cmp.ts': `
     import { Component } from '@angular/core';
     import { label } from '@ws/ui';
@@ -66,7 +67,7 @@ const fixture: Record<string, string> = {
     @Component({
       selector: 'x-cmp',
       templateUrl: './cmp.html',
-      styleUrl: './cmp.scss',
+      styleUrl: './theme-user.scss',
       styles: '$gap: 7px; p { b { margin: $gap; } }',
     })
     export class Cmp {
@@ -230,7 +231,11 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       isDone: (result: BuilderOutput) => boolean
     ) => {
       write(file, content);
-      while (!isDone((await run.next()).value));
+      let result: IteratorResult<BuilderOutput>;
+      do {
+        result = await run.next();
+        if (result.done) throw new Error('The watch run ended');
+      } while (!isDone(result.value));
     };
 
     it('recovers from a broken template', async () => {
