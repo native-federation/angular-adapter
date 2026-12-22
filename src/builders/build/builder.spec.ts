@@ -1,13 +1,14 @@
 import type { BuilderContext, BuilderOutput } from "@angular-devkit/architect";
 import { buildApplication } from "@angular/build";
-import { buildForFederation } from "@softarc/native-federation";
+import { buildForFederation, rebuildForFederation } from "@softarc/native-federation";
+import { logger } from "@softarc/native-federation/internal";
 import type { MockInstance } from "vitest";
 
 import runBuilderAndExit, { runBuilder } from "./builder.js";
 import { getI18nConfig, translateFederationArtifacts } from "./i18n.js";
 
 // runBuilder is exported through ./internal, so it has to leave the process to its caller: only
-// the CLI entry exits (#237). Everything it reaches outside this file is faked; one-shot runs only.
+// the CLI entry exits (#237). Everything it reaches outside this file is faked.
 const adapter = vi.hoisted(() => ({
   dispose: vi.fn(async () => {}),
   disposeFederationContexts: vi.fn(async () => {}),
@@ -39,7 +40,7 @@ vi.mock("@angular/build/private", () => ({
 vi.mock("@softarc/native-federation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   buildForFederation: vi.fn(async () => {}),
-  rebuildForFederation: async () => {},
+  rebuildForFederation: vi.fn(async () => {}),
   getExternals: () => [],
   normalizeFederationOptions: async () => ({
     config: { shared: {}, sharedMappings: {} },
@@ -57,7 +58,7 @@ vi.mock("@softarc/native-federation/internal", async (importOriginal) => ({
   logger: {
     info: () => {},
     warn: () => {},
-    error: () => {},
+    error: vi.fn(),
     verbose: () => {},
     measure: () => {},
   },
@@ -65,6 +66,12 @@ vi.mock("@softarc/native-federation/internal", async (importOriginal) => ({
   syncNfFileWatcher: () => {},
   linkedSharedDirs: () => [],
   sharedMappingDirs: () => [],
+  createNfWatcher: () => ({
+    addPaths: () => {},
+    get: () => new Set<string>(),
+    clear: () => {},
+    close: async () => {},
+  }),
 }));
 vi.mock("../../tools/esbuild/angular-esbuild-adapter.js", () => ({
   createAngularBuildAdapter: async () => adapter,
@@ -77,6 +84,9 @@ vi.mock("../../utils/check-for-invalid-imports.js", () => ({
 }));
 vi.mock("../../utils/warn-flat-externals.js", () => ({
   warnFlatExternals: () => {},
+}));
+vi.mock("../../utils/federation-source-files.js", () => ({
+  federationSourceFiles: () => [],
 }));
 vi.mock("../../utils/resolve-cache-path.js", () => ({
   resolveCachePath: () => "/cache",
@@ -165,6 +175,27 @@ describe("runBuilder", () => {
     expect(adapter.dispose).toHaveBeenCalledOnce();
     expect(buildApplication).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  // The second Angular output drives a federation rebuild.
+  it("logs why a watch rebuild failed", async () => {
+    vi.useRealTimers();
+    vi.mocked(context.validateOptions).mockResolvedValueOnce({ ...appOptions, watch: true });
+    vi.mocked(buildApplication).mockImplementationOnce(async function* () {
+      yield { success: true };
+      yield { success: true };
+      // Stay in flight, as Angular does: a next output or an end would interrupt the rebuild.
+      await vi.waitFor(() => expect(logger.error).toHaveBeenCalled());
+    } as unknown as typeof buildApplication);
+    vi.mocked(rebuildForFederation).mockRejectedValueOnce(
+      new Error("Could not resolve ./src/missing.ts"),
+    );
+
+    expect(await runOnce()).toContainEqual({ success: false });
+
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Could not resolve ./src/missing.ts"),
+    );
   });
 
   // Guards the wiring: createBuilder(runBuilder) would pass every other spec.

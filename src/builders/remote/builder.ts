@@ -232,7 +232,7 @@ export async function* runRemoteBuilder(
           logger.verbose('Rebuild was canceled. Cancellation point: ' + error?.message);
           return { success: false, cancelled: true };
         }
-        logger.error('Federation rebuild failed!');
+        logger.error(`Federation rebuild failed! ${(error as Error)?.message ?? error}`);
         if (nfBuilderOptions.verbose) console.error(error);
         return { success: false };
       }

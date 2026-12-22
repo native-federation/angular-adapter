@@ -3,10 +3,10 @@ import { createRequire } from 'node:module';
 import * as path from 'path';
 import { deleteOutputDir } from '@angular/build/private';
 import { buildForFederation, rebuildForFederation } from '@softarc/native-federation';
-import { AbortedError } from '@softarc/native-federation/internal';
+import { AbortedError, logger } from '@softarc/native-federation/internal';
 import type { Mock, MockInstance } from 'vitest';
 
-import { copyAllAssets } from './assets.js';
+import { copyAllAssets, copyChangedAssets } from './assets.js';
 import runRemoteBuilderAndExit, { runRemoteBuilder } from './builder.js';
 import type * as ChangeWatcherModule from './change-watcher.js';
 import type { NfRemoteBuilderSchema } from './schema.js';
@@ -55,7 +55,7 @@ vi.mock('@softarc/native-federation', () => ({
 }));
 vi.mock('@softarc/native-federation/internal', async importOriginal => ({
   ...(await importOriginal<object>()),
-  logger: { info: () => {}, verbose: () => {}, error: () => {}, measure: () => {} },
+  logger: { info: () => {}, verbose: () => {}, error: vi.fn(), measure: () => {} },
   setLogLevel: () => {},
   syncNfFileWatcher: () => {},
   linkedSharedDirs: () => [],
@@ -104,7 +104,7 @@ vi.mock('./output-path.js', () => ({ resolveBrowserOutputPath: () => 'dist/remot
 vi.mock('./infer-config-path.js', () => ({ inferFederationConfigPath: () => 'federation.config.js' }));
 vi.mock('./assets.js', () => ({
   copyAllAssets: vi.fn(async () => {}),
-  copyChangedAssets: async () => {},
+  copyChangedAssets: vi.fn(async () => {}),
   getAssetWatchDirs: () => [],
   normalizeRemoteAssetEntries: () => [],
 }));
@@ -247,6 +247,25 @@ describe('runRemoteBuilder watch loop', () => {
 
     await untilRebuilds(3);
     expect(rebuiltPaths()[2]).toEqual(['/ws/a.ts', '/ws/c.ts', '/ws/b.ts']);
+    await builder.return?.();
+  });
+
+  it('logs why a rebuild failed and keeps its paths for the next one', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    vi.mocked(copyChangedAssets).mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    save('/ws/a.svg');
+    fireDebounce();
+    expect((await builder.next()).value).toEqual({ success: false });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('EACCES: permission denied')
+    );
+
+    save('/ws/b.ts');
+    fireDebounce();
+    expect((await builder.next()).value).toEqual({ success: true });
+    expect(rebuiltPaths()).toEqual([['/ws/a.svg'], ['/ws/a.svg', '/ws/b.ts']]);
     await builder.return?.();
   });
 
