@@ -11,7 +11,10 @@ export function keepUnsetConditions(context: BuilderContext): BuilderContext {
     // Read first: validating also fills in `options` itself.
     const isUnset = options['conditions'] === undefined;
     const validated = await context.validateOptions<T>(options, builderName);
-    if (isUnset) delete (validated as JsonObject)['conditions'];
+    const { conditions } = validated as JsonObject;
+    if (isUnset && Array.isArray(conditions) && conditions.length === 0) {
+      delete (validated as JsonObject)['conditions'];
+    }
     return validated;
   };
 

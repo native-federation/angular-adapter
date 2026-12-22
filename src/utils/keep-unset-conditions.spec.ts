@@ -3,7 +3,8 @@ import { type JsonObject, schema } from '@angular-devkit/core';
 
 import { keepUnsetConditions } from './keep-unset-conditions.js';
 
-// Validates the way the CLI does for builders outside @angular/build.
+// Validates the way the CLI does for builders outside @angular/build (`getArchitect` in
+// @angular/cli). A copy, so these specs won't notice if the CLI stops doing it.
 const cliContext = {
   validateOptions: async (options: JsonObject) => {
     const registry = new schema.CoreSchemaRegistry();
@@ -17,7 +18,6 @@ const cliContext = {
 } as unknown as BuilderContext;
 
 describe('keepUnsetConditions', () => {
-  // If this fails, the CLI no longer needs the workaround.
   it('is needed, because validation fills in an empty list', async () => {
     expect(await cliContext.validateOptions({}, '')).toEqual({ conditions: [] });
   });
@@ -28,6 +28,14 @@ describe('keepUnsetConditions', () => {
 
     expect(await context.validateOptions(options, '')).toEqual({});
     expect(await context.validateOptions(options, '')).toEqual({});
+  });
+
+  it('keeps conditions that the validation itself supplies', async () => {
+    const context = keepUnsetConditions({
+      validateOptions: async () => ({ conditions: ['custom'] }),
+    } as unknown as BuilderContext);
+
+    expect(await context.validateOptions({}, '')).toEqual({ conditions: ['custom'] });
   });
 
   // Angular's way to ask for none of the default conditions.
