@@ -10,6 +10,7 @@ export interface NfRemoteBuilderSchema extends JsonObject {
   watchLinkedDeps?: boolean;
   outputPath?: string | { base: string; browser?: string };
   projectName?: string;
+  federationConfigPath?: string;
   verbose?: boolean;
   entryPoints?: string[];
   cacheExternalArtifacts?: boolean;

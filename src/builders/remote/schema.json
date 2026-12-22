@@ -37,6 +37,11 @@
     "projectName": {
       "type": "string"
     },
+    "federationConfigPath": {
+      "type": "string",
+      "description": "The path to the federation config file, relative to the folder of 'tsConfig'. If the file doesn't exist, 'federation.config.js' is used.",
+      "default": "federation.config.mjs"
+    },
     "outputPath": {
       "description": "Output folder, relative to the workspace root. A string writes to '<outputPath>/browser'. The object form follows Angular's: files go to '<base>/<browser>', and 'browser' defaults to 'browser'; set 'browser' to '' to write directly into 'base'. The output folder is emptied when the builder starts.",
       "oneOf": [

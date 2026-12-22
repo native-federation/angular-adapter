@@ -42,14 +42,18 @@ vi.mock('@angular/build/private', () => ({
     }
   },
 }));
+const federationOptions = vi.hoisted(() => [] as unknown[]);
 vi.mock('@softarc/native-federation', () => ({
   buildForFederation: vi.fn(async () => {}),
   rebuildForFederation: vi.fn(async () => {}),
   getExternals: () => [],
-  normalizeFederationOptions: async () => ({
-    config: { shared: {} },
-    options: { federationCache: { bundlerCache: {} } },
-  }),
+  normalizeFederationOptions: async (options: unknown) => {
+    federationOptions.push(options);
+    return {
+      config: { shared: {} },
+      options: { federationCache: { bundlerCache: {} } },
+    };
+  },
   setBuildAdapter: () => {},
   createFederationCache: () => ({}),
 }));
@@ -101,7 +105,9 @@ vi.mock('./resolve-ng-options.js', () => ({
   }),
 }));
 vi.mock('./output-path.js', () => ({ resolveBrowserOutputPath: () => 'dist/remote' }));
-vi.mock('./infer-config-path.js', () => ({ inferFederationConfigPath: () => 'federation.config.js' }));
+vi.mock('../../utils/infer-config-path.js', () => ({
+  inferFederationConfigPath: (_tsConfig: string, _root: string, configPath?: string) => configPath,
+}));
 vi.mock('./assets.js', () => ({
   copyAllAssets: vi.fn(async () => new Map()),
   copyChangedAssets: vi.fn(async () => {}),
@@ -144,6 +150,23 @@ describe('runRemoteBuilder adapter options', () => {
     await builder.return?.();
 
     expect(adapterOptions).toEqual([expect.objectContaining({ sharedPackagesSourceMap: false })]);
+  });
+});
+
+describe('runRemoteBuilder federation options', () => {
+  it('looks up the config at federationConfigPath', async () => {
+    federationOptions.length = 0;
+    const context = { workspaceRoot: '/ws', target: { project: 'remote' } } as BuilderContext;
+    const options = { tsConfig: 'tsconfig.federation.json', federationConfigPath: 'custom.mjs' };
+    const builder = runRemoteBuilder(options as NfRemoteBuilderSchema, context)[
+      Symbol.asyncIterator
+    ]();
+    await builder.next();
+    await builder.return?.();
+
+    expect(federationOptions).toEqual([
+      expect.objectContaining({ federationConfig: 'custom.mjs' }),
+    ]);
   });
 });
 
