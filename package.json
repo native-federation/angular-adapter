@@ -14,7 +14,7 @@
     "@angular-devkit/build-angular": "~21.2.0"
   },
   "dependencies": {
-    "@softarc/native-federation": "~4.13.0",
+    "@softarc/native-federation": "~4.14.0",
     "@softarc/native-federation-orchestrator": "^4.11.0",
     "@angular-devkit/architect": "^0.2102.0",
     "@angular-devkit/core": "~21.2.0",

@@ -2,11 +2,6 @@
 // and its detection must not see this file's own @angular/build imports.
 import "./setup-builder-env-variables.js";
 
-import {
-  DEFAULT_NF_CONFIG_FILE_NAME,
-  LEGACY_NF_CONFIG_FILE_NAME,
-} from "../../config/constants.js";
-
 import * as fs from "fs";
 import * as path from "path";
 
@@ -70,10 +65,13 @@ import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.
 import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
 import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
+import { exitAfterRun } from "./../../utils/exit-after-run.js";
 import {
   resolveCachePath,
   resolveCompilerCacheDir,
 } from "./../../utils/resolve-cache-path.js";
+import { keepUnsetConditions } from "../../utils/keep-unset-conditions.js";
+import { inferFederationConfigPath } from "../../utils/infer-config-path.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
@@ -115,7 +113,7 @@ export async function* runBuilder(
 ): AsyncIterable<BuilderOutput> {
   // One root for the whole invocation, ours and Angular's alike — the two halves compare
   // each other's paths as plain strings (watch sets, cache keys).
-  const context = withDiskCaseWorkspaceRoot(builderContext);
+  const context = keepUnsetConditions(withDiskCaseWorkspaceRoot(builderContext));
 
   let target = targetFromTargetString(nfBuilderOptions.target);
 
@@ -277,12 +275,13 @@ export async function* runBuilder(
   const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
   const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
+  const start = process.hrtime();
   const normalized = await normalizeFederationOptions(
     {
       projectName: nfBuilderOptions.projectName,
       workspaceRoot: context.workspaceRoot,
       outputPath: browserOutputPath,
-      federationConfig: inferConfigPath(
+      federationConfig: inferFederationConfigPath(
         federationTsConfig,
         context.workspaceRoot,
         nfBuilderOptions.federationConfigPath,
@@ -306,7 +305,6 @@ export async function* runBuilder(
 
   const activateSsr = nfBuilderOptions.ssr && !nfBuilderOptions.dev;
 
-  const start = process.hrtime();
   logger.measure(start, "To load the federation config.");
 
   const externals = getExternals(normalized.config);
@@ -470,6 +468,15 @@ export async function* runBuilder(
     ]);
   }
 
+  const disposeBuild = async (): Promise<void> => {
+    await adapter.dispose();
+    await nfWatcher?.close();
+
+    if (isLocalDevelopment) {
+      federationBuildNotifier.stopEventServer();
+    }
+  };
+
   if (fs.existsSync(federationOutputPath)) {
     fs.rmSync(federationOutputPath, { recursive: true });
   }
@@ -486,7 +493,9 @@ export async function* runBuilder(
     );
   } catch (e) {
     logger.error((e as Error)?.message ?? "Building the artifacts failed");
-    process.exit(1);
+    await disposeBuild();
+    yield { success: false };
+    return;
   }
 
   // Each compiler plugin's onDispose resets Angular's shared TS compilation state before the
@@ -510,8 +519,10 @@ export async function* runBuilder(
         translationOptions,
       );
     } catch {
-      // translateFederationArtifacts logged the cause; the open watcher would otherwise keep the process alive
-      process.exit(1);
+      // translateFederationArtifacts logged the cause
+      await disposeBuild();
+      yield { success: false };
+      return;
     }
     logger.measure(start, "To translate the artifacts.");
   }
@@ -627,7 +638,7 @@ export async function* runBuilder(
         federationBuildNotifier.broadcastBuildCancellation();
         return { success: false, cancelled: true };
       }
-      logger.error("Federation rebuild failed!");
+      logger.error(`Federation rebuild failed! ${(error as Error)?.message ?? error}`);
       if (ngBuilderOptions.verbose) console.error(error);
       if (isLocalDevelopment) {
         federationBuildNotifier.broadcastBuildError(error);
@@ -731,15 +742,7 @@ export async function* runBuilder(
     }
   } finally {
     rebuildQueue.dispose();
-    await adapter.dispose();
-    await nfWatcher?.close();
-
-    if (isLocalDevelopment) {
-      federationBuildNotifier.stopEventServer();
-    }
-
-    // TODO: fix retry issue from #106
-    setTimeout(() => process.exit(ngBuildStatus.success ? 0 : 1), 500).unref();
+    await disposeBuild();
   }
 
   yield ngBuildStatus;
@@ -789,22 +792,6 @@ function getLocaleFilter(
   return localize;
 }
 
-function inferConfigPath(
-  tsConfig: string,
-  workspaceRoot: string,
-  federationConfigPath = DEFAULT_NF_CONFIG_FILE_NAME,
-): string {
-  const relProjectPath = path.dirname(tsConfig);
-
-  const mjsRelPath = path.join(relProjectPath, federationConfigPath);
-
-  if (fs.existsSync(path.resolve(workspaceRoot, mjsRelPath))) {
-    return mjsRelPath;
-  }
-
-  return path.join(relProjectPath, LEGACY_NF_CONFIG_FILE_NAME);
-}
-
 function transformIndexHtml(
   nfOptions: NfBuilderSchema,
 ): (content: string) => Promise<string> {
@@ -812,5 +799,12 @@ function transformIndexHtml(
     Promise.resolve(updateScriptTags(content, nfOptions));
 }
 
+function runBuilderAndExit(
+  nfBuilderOptions: NfBuilderSchema & NfInternalOptions,
+  context: BuilderContext,
+): AsyncIterable<BuilderOutput> {
+  return exitAfterRun(runBuilder(nfBuilderOptions, context));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default createBuilder(runBuilder) as any;
+export default createBuilder(runBuilderAndExit) as any;
