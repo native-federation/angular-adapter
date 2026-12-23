@@ -50,11 +50,12 @@ const fixture: Record<string, string> = {
   'mfe/tsconfig.app.json': JSON.stringify({ extends: '../tsconfig.json', files: ['src/main.ts'] }),
   'mfe/tsconfig.federation.json': JSON.stringify({ extends: '../tsconfig.json', files: [] }),
   // The adapter's own ./config export points at built files, so this uses core's.
-  'mfe/federation.config.mjs': `
+  // Not the default path, so a builder that drops federationConfigPath fails.
+  'mfe/config/federation.mjs': `
     import { withNativeFederation } from '@softarc/native-federation/config';
     export default withNativeFederation({
       name: 'mfe',
-      exposes: { './Cmp': './mfe/src/cmp.ts' },
+      exposes: { './Cmp': './mfe/src/cmp.ts', './Extra': './mfe/src/extra.ts' },
       shared: {
         '@angular/core': {
           singleton: true,
@@ -71,6 +72,8 @@ const fixture: Record<string, string> = {
   'mfe/src/polyfills.js': '',
   'mfe/src/environment.ts': `export const environment = 'env-default';`,
   'mfe/src/environment.prod.ts': `export const environment = 'env-replaced';`,
+  // Shares environment.ts with cmp.ts, so esbuild splits off a chunk.
+  'mfe/src/extra.ts': `export { environment } from './environment';`,
   'mfe/src/cmp.html': '<p>{{ text }}</p>',
   // Not cmp.scss: its source map would share the name cmp.css.map with the inline styles' map.
   'mfe/src/theme-user.scss': `@use 'theme'; p { color: theme.$color; }`,
@@ -95,6 +98,7 @@ const fixture: Record<string, string> = {
 const remoteOptions = {
   projectName: 'mfe',
   tsConfig: 'mfe/tsconfig.federation.json',
+  federationConfigPath: 'config/federation.mjs',
   outputPath: 'dist/remote',
   cachePath: '.cache/remote',
   rebuildDelay: 50,
@@ -186,8 +190,11 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
   const remoteOutput = (file: string) =>
     path.join(workspaceRoot, 'dist/remote/browser', file);
 
+  const readRemoteEntry = () =>
+    JSON.parse(fs.readFileSync(remoteOutput('remoteEntry.json'), 'utf8'));
+
   const readExposedModule = () => {
-    const remoteEntry = JSON.parse(fs.readFileSync(remoteOutput('remoteEntry.json'), 'utf8'));
+    const remoteEntry = readRemoteEntry();
     return fs.readFileSync(remoteOutput(remoteEntry.exposes[0].outFileName), 'utf8');
   };
 
@@ -214,6 +221,7 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       projectName: 'mfe',
       target: 'mfe:esbuild:production',
       tsConfig: remoteOptions.tsConfig,
+      federationConfigPath: remoteOptions.federationConfigPath,
       cachePath: '.cache/build',
     } as NfBuilderSchema;
 
@@ -238,6 +246,10 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       .flatMap(file => fs.readFileSync(path.join(buildOutput, file), 'utf8').match(/mode-\w+/g) ?? []);
     expect(new Set(modes)).toEqual(new Set([optimization ? 'mode-production' : 'mode-development']));
     expect(readExposedModule()).toContain('flag-defined');
+    // APPLICATION_FILE also matches these, so it would hide a missing one.
+    const chunks = Object.values<string[]>(readRemoteEntry().chunks).flat();
+    expect(chunks).not.toEqual([]);
+    expect(remoteFiles).toEqual(expect.arrayContaining(chunks));
     expect(missing).toEqual([]);
     expect(differing).toEqual([]);
   });
@@ -266,17 +278,21 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
 
     // Late events for the new fixture can cause a rebuild of their own, so the first result after a
     // save isn't always the save's.
-    const saveUntil = async (
-      file: string,
-      content: string,
-      isDone: (result: BuilderOutput) => boolean
-    ) => {
-      write(file, content);
+    const nextUntil = async (isDone: (result: BuilderOutput) => boolean) => {
       let result: IteratorResult<BuilderOutput>;
       do {
         result = await run.next();
         if (result.done) throw new Error('The watch run ended');
       } while (!isDone(result.value));
+    };
+
+    const saveUntil = (
+      file: string,
+      content: string,
+      isDone: (result: BuilderOutput) => boolean
+    ) => {
+      write(file, content);
+      return nextUntil(isDone);
     };
 
     it('recovers from a broken template', async () => {
@@ -291,11 +307,14 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       );
     });
 
-    it('copies an added asset', async () => {
+    it('copies an added asset, and removes it once deleted', async () => {
       await saveUntil('mfe/public/added.txt', 'added asset', () =>
         fs.existsSync(remoteOutput('added.txt'))
       );
       expect(fs.readFileSync(remoteOutput('added.txt'), 'utf8')).toBe('added asset');
+
+      fs.rmSync(path.join(workspaceRoot, 'mfe/public/added.txt'));
+      await nextUntil(() => !fs.existsSync(remoteOutput('added.txt')));
     });
   });
 });

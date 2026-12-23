@@ -43,7 +43,7 @@
       "default": "federation.config.mjs"
     },
     "outputPath": {
-      "description": "Output folder, relative to the workspace root. A string writes to '<outputPath>/browser'. The object form follows Angular's: files go to '<base>/<browser>', and 'browser' defaults to 'browser'; set 'browser' to '' to write directly into 'base'. The output folder is emptied when the builder starts.",
+      "description": "Output folder, relative to the workspace root. A string writes to '<outputPath>/browser'. The object form follows Angular's: files go to '<base>/<browser>', and 'browser' defaults to 'browser'; set 'browser' to '' to write directly into 'base'. The output folder is emptied when the builder starts. The default, 'dist/<project>', is also Angular's, so set another folder to keep the output of 'build'.",
       "oneOf": [
         { "type": "string" },
         {

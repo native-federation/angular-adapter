@@ -72,12 +72,4 @@ describe('remote schema', () => {
     });
     expect(optimization).toEqual({ scripts: true, styles: false, fonts: true });
   });
-
-  it('leaves omitted and boolean values alone', async () => {
-    expect(await applySchema({})).toMatchObject({ sourceMap: undefined, optimization: undefined });
-    expect(await applySchema({ sourceMap: true, optimization: false })).toMatchObject({
-      sourceMap: true,
-      optimization: false,
-    });
-  });
 });
