@@ -14,7 +14,7 @@ allowBuilds:
   msw: true
   nx: false
 overrides:
-  'axios': '>=1.20.0'
+  'axios': '>=1.21.0'
   # brace-expansion 5 is ESM-only named exports; minimatch 3 (via eslint 9's
   # config-array, which this branch keeps for Angular 21) needs the CJS default
   # function. 1.1.21 is the 1.x line's fix for the same ReDoS advisory.
@@ -40,3 +40,8 @@ overrides:
   # No fixed 0.7 release. sockjs declares ^0.7.4 and faye-websocket >=0.5.1; 0.8 only
   # disables draft-75/76 handshakes by default, which browsers don't use
   'websocket-driver@0': '^0.8.3'
+  'parse5@8': '^8.1.1'
+  'probe-image-size@7': '^7.5.0'
+  # No fixed domutils 3. Overriding domutils itself to 4 breaks beasties 0.4 (css-select 6);
+  # 0.5 brings a matching set
+  'beasties@0': '^0.5.5'
