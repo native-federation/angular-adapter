@@ -29,9 +29,10 @@ export function createSharedMappingsPlugin(sharedMappings: PathToImport): Plugin
       });
 
       build.onResolve({ filter: /^[.]/ }, args => {
+        const isImport = args.kind === 'import-statement' || args.kind === 'dynamic-import';
         // Angular's virtual modules ('angular:polyfills' and friends) resolve against the
         // workspace root, so the path joined below would not be the one the importer meant.
-        if (args.kind !== 'import-statement' || args.namespace !== 'file') {
+        if (!isImport || args.namespace !== 'file') {
           return {};
         }
 
