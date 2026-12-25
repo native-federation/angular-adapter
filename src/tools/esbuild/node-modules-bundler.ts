@@ -8,6 +8,7 @@ import { JavaScriptTransformer } from "@angular/build/private";
 import type { NormalizedContextOptions } from "../../utils/normalize-context-options.js";
 import type { SharedBundleSettings } from "./shared-bundle-settings.js";
 import { getScriptBuildOptions } from "./script-options.js";
+import { createSharedRequirePlugin } from "./shared-require-plugin.js";
 import { createSourcemapIgnorelistPlugin } from "./sourcemap-ignorelist-plugin.js";
 
 const LINKER_DECLARATION_PREFIX = "ɵɵngDeclare";
@@ -43,7 +44,7 @@ export function createAngularLinkerPlugin(
   return {
     name: "angular-linker",
     setup(build) {
-      build.onLoad({ filter: /\.m?js$/ }, async (args) => {
+      build.onLoad({ filter: /\.m?js$/, namespace: "file" }, async (args) => {
         const contents = await fs.promises.readFile(args.path, "utf-8");
 
         const needsLinking = requiresLinking(args.path, contents);
@@ -108,9 +109,6 @@ export async function createNodeModulesEsbuildContext(
 
   const workspaceRoot = context.workspaceRoot;
 
-  const commonjsPluginModule = await import("@chialab/esbuild-plugin-commonjs");
-  const commonjsPlugin = commonjsPluginModule.default;
-
   const { define: scriptDefine, ...scriptOptions } = getScriptBuildOptions(
     settings.script,
     platform ?? "browser",
@@ -156,7 +154,7 @@ export async function createNodeModulesEsbuildContext(
     banner: { js: NG_SERVER_MODE_BANNER },
     plugins: [
       createAngularLinkerPlugin(jsTransformer, advancedOptimizations, jsTransformerCache),
-      commonjsPlugin(),
+      createSharedRequirePlugin(external, platform ?? "browser"),
       createSourcemapIgnorelistPlugin(),
       ...settings.plugins,
     ],
