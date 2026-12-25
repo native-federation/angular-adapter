@@ -1,7 +1,11 @@
 import type { JsonObject } from "@angular-devkit/core";
-import type { BuildNotificationOptions } from "@softarc/native-federation";
 import type { ESMSInitOptions } from "es-module-shims";
 import type { Plugin } from "esbuild";
+
+export interface BuildNotificationOptions extends JsonObject {
+  enable: boolean;
+  endpoint: string;
+}
 
 export interface NfBuilderSchema extends JsonObject {
   target: string;
@@ -17,11 +21,13 @@ export interface NfBuilderSchema extends JsonObject {
   baseHref?: string;
   outputPath?: string;
   define?: Record<string, string>;
+  /** @deprecated Ignored; the federation config's `name` names the shared cache folder. */
   projectName?: string;
   ssr: boolean;
   tsConfig?: string;
   devServer?: boolean;
   entryPoints?: string[];
+  /** @deprecated Ignored; shared bundles are always cached. */
   cacheExternalArtifacts?: boolean;
   cachePath?: string;
 }

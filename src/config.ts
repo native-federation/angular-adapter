@@ -1,19 +1,39 @@
+import type {
+  DependencyConfig,
+  SharedDependenciesConfig,
+} from '@softarc/native-federation/config';
+
 export {
-  share,
-  shareAll,
   fromPackageJson,
   withNativeFederation,
   autoShareScope,
+  type FromPackageJsonOptions,
   type PackageShareScopeOptions,
 } from './config/share-utils.js';
-// Nothing Angular-specific to add: the skip list NG_SKIP_LIST seeds applies to npm
-// packages, not to workspace path mappings.
-export { mappingsFromWorkspace } from '@softarc/native-federation/config';
+// Core's share, shareAll and mappingsFromWorkspace throw, naming their v5 form.
+export {
+  share,
+  shareAll,
+  fromTsConfig,
+  mappingsFromWorkspace,
+} from '@softarc/native-federation/config';
 export type {
-  ExternalConfig,
+  CustomDependencyConfig,
+  DependencyConfig,
   FederationConfig,
-  SharedExternalsConfig,
+  MappingPackageConfig,
+  PackageJsonDependenciesBuilder,
+  PackagesConfig,
+  RequiredVersionOptions,
+  SharedDependenciesConfig,
   SharedMappingEntry,
+  SharedMappingsConfig,
+  TsConfigMappingsBuilder,
 } from '@softarc/native-federation/config';
 export { NG_SKIP_LIST } from './config/angular-skip-list.js';
 export { shareAngularLocales } from './config/angular-locales.js';
+
+/** @deprecated Renamed to `DependencyConfig`. */
+export type ExternalConfig = DependencyConfig;
+/** @deprecated Renamed to `SharedDependenciesConfig`. */
+export type SharedExternalsConfig = SharedDependenciesConfig;

@@ -23,19 +23,10 @@ import {
 } from "@angular-devkit/architect";
 
 import { type JsonObject } from "@angular-devkit/core";
-import {
-  buildForFederation,
-  createFederationCache,
-  getExternals,
-  normalizeFederationOptions,
-  rebuildForFederation,
-  setBuildAdapter,
-} from "@softarc/native-federation";
+import { federationBuilder } from "@softarc/native-federation";
 import {
   AbortedError,
-  collectOutputFiles,
   createNfWatcher,
-  linkedSharedDirs,
   logger,
   type NfFileWatcher,
   RebuildQueue,
@@ -47,10 +38,18 @@ import { type PluginBuild } from "esbuild";
 import { devHostInstancesPlugin } from "../../plugin/dev-host-instances-plugin.js";
 import { withDiskCaseWorkspaceRoot } from "./../../utils/disk-case.js";
 import { checkForInvalidImports } from "./../../utils/check-for-invalid-imports.js";
-import { warnFlatExternals } from "./../../utils/warn-flat-externals.js";
-import { federationSourceFiles } from "./../../utils/federation-source-files.js";
 import { watchpackWatch } from "./../../utils/watchpack-watch.js";
-import { resolveCachePath } from "./../../utils/resolve-cache-path.js";
+import {
+  resolveCachePath,
+  resolveCompilerCacheDir,
+} from "./../../utils/resolve-cache-path.js";
+import {
+  federationRunOptions,
+  linkedDirsToWatch,
+  sharedSpecifiers,
+  warnIgnoredProjectName,
+  withoutPolyfillPackages,
+} from "./../../utils/federation-run.js";
 import { federationBuildNotifier } from "./federation-build-notifier.js";
 import { createFederationFileMiddleware } from "./federation-file-middleware.js";
 import {
@@ -61,6 +60,7 @@ import {
 } from "./watch-decisions.js";
 import type { NfBuilderSchema, NfInternalOptions } from "./schema.js";
 import { createAngularBuildAdapter } from "../../tools/esbuild/angular-esbuild-adapter.js";
+import { setConfigWorkspaceRoot } from "../../config/workspace-root.js";
 import { createSharedMappingsPlugin } from "../../tools/esbuild/shared-mappings-plugin.js";
 import {
   getI18nConfig,
@@ -198,10 +198,21 @@ export async function* runBuilder(
     ? nfBuilderOptions.tsConfig!
     : ngBuilderOptions.tsConfig;
 
-  const entryPoints: string[] | undefined =
+  const entryPoints: string[] =
     nfBuilderOptions.entryPoints && nfBuilderOptions.entryPoints.length > 0
       ? nfBuilderOptions.entryPoints
-      : [path.join(path.dirname(federationTsConfig), "src/main.ts")];
+      : defaultEntryPoints(ngBuilderOptions, federationTsConfig);
+
+  setLogLevel(ngBuilderOptions.verbose ? "verbose" : "info");
+
+  const cacheRoot = resolveCachePath(
+    context.workspaceRoot,
+    nfBuilderOptions.cachePath,
+  );
+  const compilerCacheDir = resolveCompilerCacheDir(
+    cacheRoot,
+    context.target!.project,
+  );
 
   const adapter = await createAngularBuildAdapter(
     {
@@ -212,11 +223,12 @@ export async function* runBuilder(
       fallbackEntryPoints: entryPoints,
     },
     context,
+    {
+      sourceFileCache: new SourceFileCache(compilerCacheDir),
+      tsConfig: federationTsConfig,
+      cacheDir: compilerCacheDir,
+    },
   );
-
-  setBuildAdapter(adapter);
-
-  setLogLevel(ngBuilderOptions.verbose ? "verbose" : "info");
 
   if (!ngBuilderOptions.outputPath) {
     ngBuilderOptions.outputPath = `dist/${context.target!.project}`;
@@ -257,11 +269,9 @@ export async function* runBuilder(
         i18n ? getLocaleSubPath(i18n, localeFilter[0]!) : localeFilter[0]!,
       );
 
-  const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
-
-  const normalized = await normalizeFederationOptions(
-    {
-      projectName: nfBuilderOptions.projectName,
+  setConfigWorkspaceRoot(context.workspaceRoot);
+  const fb = await federationBuilder.init({
+    options: federationRunOptions({
       workspaceRoot: context.workspaceRoot,
       outputPath: browserOutputPath,
       federationConfig: inferConfigPath(
@@ -270,32 +280,39 @@ export async function* runBuilder(
         nfBuilderOptions.federationConfigPath,
       ),
       tsConfig: federationTsConfig,
-      verbose: ngBuilderOptions.verbose,
-      watch: ngBuilderOptions.watch,
-      watchLinkedDeps: nfBuilderOptions.watchLinkedDeps === true,
       dev: !!nfBuilderOptions.dev,
       entryPoints,
-      buildNotifications: nfBuilderOptions.buildNotifications,
-      cacheExternalArtifacts: nfBuilderOptions.cacheExternalArtifacts !== false,
-    },
-    createFederationCache(cachePath, new SourceFileCache(cachePath)),
-  );
+      cacheRoot,
+      buildNotificationsEndpoint: nfBuilderOptions.buildNotifications?.enable
+        ? nfBuilderOptions.buildNotifications.endpoint
+        : undefined,
+    }),
+    adapter,
+  });
 
-  // Mapped paths are checked by core's normalizeFederationOptions, which sees the
-  // pruned/glob-expanded set and skips paths that were never going to be published.
-  checkForInvalidImports(Object.keys(normalized.config.shared), "externals");
-  warnFlatExternals(normalized.config);
+  warnIgnoredProjectName(nfBuilderOptions.projectName, fb.config);
+
+  // Mapped paths are checked by core's normalize, which sees the pruned/glob-expanded set and
+  // skips paths that were never going to be published.
+  checkForInvalidImports(sharedSpecifiers(fb.config), "shared");
 
   const activateSsr = nfBuilderOptions.ssr && !nfBuilderOptions.dev;
 
   const start = process.hrtime();
   logger.measure(start, "To load the federation config.");
 
-  const externals = getExternals(normalized.config);
+  const externals = withoutPolyfillPackages(
+    fb.bareImports,
+    ngBuilderOptions.polyfills,
+  );
 
   // Realpath'd dirs of npm-linked shared packages (`[]` if none, making the
   // syncNfFileWatcher calls below a no-op) so the linked lib's real source is watched.
-  const linkedDirs = linkedSharedDirs(normalized.config, normalized.options);
+  const linkedDirs = linkedDirsToWatch(
+    fb.config,
+    watch,
+    nfBuilderOptions.watchLinkedDeps === true,
+  );
 
   const useExternalsPlugin = !activateSsr;
 
@@ -304,15 +321,11 @@ export async function* runBuilder(
       name: "externals",
       setup(build: PluginBuild) {
         if (useExternalsPlugin && build.initialOptions.platform !== "node") {
-          build.initialOptions.external = externals.filter(
-            (e) => e !== "tslib",
-          );
+          build.initialOptions.external = externals;
         }
       },
     },
-    ...(Object.keys(normalized.config.sharedMappings).length > 0
-      ? [createSharedMappingsPlugin(normalized.config.sharedMappings)]
-      : []),
+    createSharedMappingsPlugin(() => fb.createMappingImportResolver()),
     // Inject custom esbuild plugins
     ...(Array.isArray(nfBuilderOptions.plugins)
       ? nfBuilderOptions.plugins
@@ -369,7 +382,7 @@ export async function* runBuilder(
       : []),
 
     createFederationFileMiddleware(
-      path.join(normalized.options.workspaceRoot, devServerOutputPath),
+      path.join(fb.options.workspaceRoot, devServerOutputPath),
       (req) => removeBaseHref(req, ngBuilderOptions.baseHref),
     ),
   ];
@@ -396,14 +409,11 @@ export async function* runBuilder(
     changeTagged = changeSignal.then(() => ({ kind: "watcher" as const }));
   };
 
-  // Watch what the federation compilation actually tracked — where the cache
-  // records it depends on the TS compilation path; see federationSourceFiles.
+  // What the mapping and exposed bundles' latest builds read.
   const federationWatchedFiles = new Set<string>();
   const syncFederationWatcher = (): void => {
     if (!nfWatcher) return;
-    const files = federationSourceFiles(
-      normalized.options.federationCache.bundlerCache,
-    );
+    const files = fb.inputs.filter((file) => !file.includes("node_modules"));
     for (const file of files) {
       federationWatchedFiles.add(path.normalize(file));
     }
@@ -415,11 +425,11 @@ export async function* runBuilder(
   // compiled-inputs watch set structurally cannot. It has to be in the wake-up
   // set as well as the watch set: a new file matches neither federationWatchedFiles
   // nor linkedDirs, so without it core buffers the change and nothing consumes it.
-  const sharedDirs = sharedMappingDirs(normalized.config);
+  const sharedDirs = sharedMappingDirs(fb.config);
   const wakeDirs = [...linkedDirs, ...sharedDirs];
   const federationOutputPath = path.resolve(
     context.workspaceRoot,
-    normalized.options.outputPath,
+    fb.options.outputPath,
   );
 
   const nfWatcher: NfFileWatcher | undefined = watch
@@ -461,11 +471,7 @@ export async function* runBuilder(
   }
 
   try {
-    await buildForFederation(
-      normalized.config,
-      normalized.options,
-      externals,
-    );
+    await fb.build();
   } catch (e) {
     logger.error((e as Error)?.message ?? "Building the artifacts failed");
     process.exit(1);
@@ -486,7 +492,7 @@ export async function* runBuilder(
       i18n,
       localeFilter,
       path.join(outputOptions.base, outputOptions.browser),
-      collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
+      (fb.outputFiles ?? []).map((f) => f.fileName),
       context.workspaceRoot,
     );
     logger.measure(start, "To translate the artifacts.");
@@ -568,13 +574,7 @@ export async function* runBuilder(
       }
 
       await rebuildWithPending((changedFiles) =>
-        rebuildForFederation(
-          normalized.config,
-          normalized.options,
-          externals,
-          changedFiles,
-          signal,
-        ),
+        fb.build({ modifiedFiles: changedFiles, signal }),
       );
 
       syncFederationWatcher();
@@ -588,7 +588,7 @@ export async function* runBuilder(
           i18n,
           localeFilter,
           path.join(outputOptions.base, outputOptions.browser),
-          collectOutputFiles(normalized.options.federationCache).map((f) => f.fileName),
+          (fb.outputFiles ?? []).map((f) => f.fileName),
           context.workspaceRoot,
         );
       }
@@ -772,6 +772,25 @@ function getLocaleFilter(
     localize = false;
   }
   return localize;
+}
+
+// The walk starts here: the browser entry, and the server entries, which Angular builds with the
+// externals too, so what only the server imports is shared instead of bundled.
+function defaultEntryPoints(
+  options: ApplicationBuilderOptions,
+  federationTsConfig: string,
+): string[] {
+  const ssrEntry =
+    typeof options.ssr === "object" && typeof options.ssr.entry === "string"
+      ? options.ssr.entry
+      : undefined;
+  const entries = [
+    options.browser ??
+      path.join(path.dirname(federationTsConfig), "src/main.ts"),
+    ...(typeof options.server === "string" ? [options.server] : []),
+    ...(ssrEntry ? [ssrEntry] : []),
+  ];
+  return [...new Set(entries)];
 }
 
 function inferConfigPath(

@@ -1,160 +1,186 @@
-import type {
-  ConfigBuilder,
-  FederationConfig,
-  PackageJsonExternalsBuilder,
-  ResolvedSharedExternalsConfig,
-  ShareAllExternalsOptions,
-  ShareExternalsOptions,
-  SkipList,
-} from "@softarc/native-federation/domain";
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import {
-  share as coreShare,
-  shareAll as coreShareAll,
   fromPackageJson as coreFromPackageJson,
   withNativeFederation as coreWithNativeFederation,
-} from "@softarc/native-federation/config";
-import { NG_SKIP_LIST } from "./angular-skip-list.js";
-import {
-  inferProjectPath,
-  type NormalizedFederationConfig,
-} from "@softarc/native-federation/internal";
-import { existsSync, readFileSync } from "node:fs";
-import * as path from "node:path";
+  type CustomDependencyConfig,
+  type DependencyConfig,
+  type FederationConfig,
+  type PackageJsonDependenciesBuilder,
+  type SharedDependenciesConfig,
+} from '@softarc/native-federation/config';
+import type { DeclaredFederationConfig } from '@softarc/native-federation/internal';
+import { angularPresetSteps, installedFrom } from './angular-skip-list.js';
+import { configWorkspaceRoot } from './workspace-root.js';
 
-export function shareAll(
-  config: ShareAllExternalsOptions,
-  opts: {
-    skipList?: SkipList;
-    projectPath?: string;
-    overrides?: ShareExternalsOptions;
-  } = {},
-): ResolvedSharedExternalsConfig {
-  if (!opts.skipList) opts.skipList = NG_SKIP_LIST;
-  return coreShareAll(config, opts);
+type BaseConfig = Omit<DependencyConfig, 'packageJson'>;
+type Step = (builder: PackageJsonDependenciesBuilder) => PackageJsonDependenciesBuilder;
+
+export interface FromPackageJsonOptions {
+  /**
+   * Starts the chain with the Angular preset: skips {@link NG_SKIP_LIST} and excludes the
+   * `testing` entry points of `@angular/*` and those whose optional peer is missing. Default true.
+   */
+  defaults?: boolean;
 }
 
-/** @deprecated Use `fromPackageJson().only([...]).override({...})` instead, each override a complete config. */
-export function share(
-  configuredShareObjects: ShareExternalsOptions,
-  projectPath = "",
-  skipList: SkipList = NG_SKIP_LIST,
-): ResolvedSharedExternalsConfig {
-  return coreShare(configuredShareObjects, projectPath, skipList);
-}
+const PACKAGE_JSON_FILES = Symbol('nf.packageJsonFiles');
 
 /**
- * Angular-flavored {@link coreFromPackageJson}: builds a shared-externals config
- * from `package.json` and pre-seeds the Angular skip list, so the returned
- * fluent builder (`.only()`, `.skip()`, `.override()`, `.patch()`) starts from
- * {@link NG_SKIP_LIST} instead of core's `DEFAULT_SKIP_LIST`.
+ * Angular-flavored `fromPackageJson`: shares the dependencies the given package.json files
+ * declare (relative to the workspace root), starting from the Angular preset.
  */
 export function fromPackageJson(
-  baseCfg?: ShareAllExternalsOptions,
-  projectPath = "",
-): PackageJsonExternalsBuilder {
-  return coreFromPackageJson(baseCfg, projectPath).skip(NG_SKIP_LIST);
+  from: string | string[],
+  cfg?: BaseConfig,
+  opts: FromPackageJsonOptions = {}
+): PackageJsonDependenciesBuilder {
+  if (typeof cfg === 'string') {
+    throw new Error(
+      `fromPackageJson's second argument is the shared config, not a project path. Name the ` +
+        `file instead: fromPackageJson('${path.posix.join(cfg, 'package.json')}', cfg).`
+    );
+  }
+  // Called now, so its argument checks throw while the config loads.
+  const root = coreFromPackageJson(from, cfg);
+  return recording(root, root, [], opts.defaults !== false, [from].flat());
 }
 
-export function withNativeFederation(
-  cfg: FederationConfig,
-): NormalizedFederationConfig {
-  if (!cfg.platform) {
-    cfg.shared = fromBuilder(cfg.shared);
-    cfg.platform = getDefaultPlatform(Object.keys(cfg.shared ?? {}));
-  }
+// Core's builder reads nothing until get(), and neither does the preset, which needs the workspace
+// root for its install checks. Each call also runs on `shadow`, so core's checks throw at the call.
+function recording(
+  root: PackageJsonDependenciesBuilder,
+  shadow: PackageJsonDependenciesBuilder,
+  steps: readonly Step[],
+  defaults: boolean,
+  files: string[]
+): PackageJsonDependenciesBuilder {
+  const add = (step: Step) => recording(root, step(shadow), [...steps, step], defaults, files);
+  return {
+    only: (names: string[]) => add(b => b.only(names)),
+    skip: (names: string[]) => add(b => b.skip(names)),
+    patch: (names: string[], patch: Partial<BaseConfig>) => add(b => b.patch(names, patch)),
+    override: (packages: Record<string, DependencyConfig>) => add(b => b.override(packages)),
+    custom: (entries: Record<string, CustomDependencyConfig>) => add(b => b.custom(entries)),
+    // Core's builder throws for it, naming `.only`.
+    filter: (...args: unknown[]) =>
+      (shadow as unknown as { filter(...a: unknown[]): never }).filter(...args),
+    get: async (context: { workspaceRoot: string }): Promise<SharedDependenciesConfig> => {
+      const start = defaults ? await withAngularPreset(root, context.workspaceRoot) : root;
+      return steps.reduce((builder, step) => step(builder), start).get(context);
+    },
+    [PACKAGE_JSON_FILES]: files,
+  } as PackageJsonDependenciesBuilder;
+}
 
-  return coreWithNativeFederation(cfg);
+async function withAngularPreset(
+  root: PackageJsonDependenciesBuilder,
+  workspaceRoot: string
+): Promise<PackageJsonDependenciesBuilder> {
+  const declared = Object.keys((await root.get({ workspaceRoot })).packages ?? {});
+  return angularPresetSteps(declared, installedFrom(workspaceRoot)).reduce(
+    (builder, step) => step(builder),
+    root
+  );
+}
+
+export function withNativeFederation(cfg: FederationConfig): DeclaredFederationConfig {
+  return coreWithNativeFederation(
+    cfg.platform ? cfg : { ...cfg, platform: getDefaultPlatform(declaredDependencies(cfg.shared)) }
+  );
 }
 
 /**
  * Package name prefixes that imply a server (Node) build. Matched with
  * `startsWith`, so secondary entry points (e.g. `@angular/ssr/node`) match too.
  */
-export const SERVER_DEPENDENCIES = ["@angular/platform-server", "@angular/ssr"];
+export const SERVER_DEPENDENCIES = ['@angular/platform-server', '@angular/ssr'];
 
 /**
- * Infers the default federation platform from the shared dependency keys:
- * `'node'` if any of them is an Angular server package, otherwise `'browser'`.
+ * Infers the default federation platform from dependency names: `'node'` if any of them is an
+ * Angular server package, otherwise `'browser'`.
  */
-export function getDefaultPlatform(deps: string[]): "browser" | "node" {
-  const hasServerDep = deps.some((dep) =>
-    SERVER_DEPENDENCIES.some((server) => dep.startsWith(server)),
+export function getDefaultPlatform(deps: string[]): 'browser' | 'node' {
+  const hasServerDep = deps.some(dep =>
+    SERVER_DEPENDENCIES.some(server => dep.startsWith(server))
   );
-  return hasServerDep ? "node" : "browser";
+  return hasServerDep ? 'node' : 'browser';
+}
+
+// The platform must be known while the config loads: core reads it before it calls `shared.get()`.
+function declaredDependencies(shared: FederationConfig['shared']): string[] {
+  const root = configWorkspaceRoot() ?? process.cwd();
+  const files = (shared as { [PACKAGE_JSON_FILES]?: string[] } | undefined)?.[
+    PACKAGE_JSON_FILES
+  ] ?? ['package.json'];
+  const written = Object.keys((shared as SharedDependenciesConfig | undefined)?.packages ?? {});
+
+  return [
+    ...written,
+    ...files.flatMap(file => {
+      const pkgPath = path.resolve(root, file);
+      if (!existsSync(pkgPath)) return [];
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as {
+        dependencies?: Record<string, string>;
+      };
+      return Object.keys(pkg.dependencies ?? {});
+    }),
+  ];
 }
 
 export interface PackageShareScopeOptions {
-  level?: "major" | "minor" | "patch";
-  /** Package whose version drives the scope. Defaults to `@angular/core`. */
+  level?: 'major' | 'minor' | 'patch';
+  /** Package whose installed version drives the scope. Defaults to `@angular/core`. */
   dependency?: string;
-  /** Relative to `workspaceRoot`; defaults to the `packageJson` folder or `workspaceRoot`. */
-  projectPath?: string;
+  /**
+   * Folder to resolve `dependency` from, absolute or relative to the workspace root. Defaults to
+   * the workspace root, e.g. `{ from: import.meta.dirname }` for an app with its own install.
+   */
+  from?: string;
   prefix?: string;
 }
 
 /**
- * Builds a version-pinned share scope (e.g. `"ng21.1"`) from a dependency's
- * declared version, so internals are only shared between remotes on the same
- * version line.
+ * Builds a version-pinned share scope (e.g. `"ng21.1"`) from a dependency's installed version,
+ * so internals are only shared between remotes on the same version line.
  *
  * ```ts
  * withNativeFederation({
  *   shareScope: autoShareScope({ level: 'patch' }), // e.g. "ng21.1.4"
- *   shared: { '@angular/core': { shareScope: autoShareScope() } }, // "ng21.1"
  * });
  * ```
  *
- * @throws when the version can't be resolved or lacks the requested `level`.
+ * @throws when the dependency isn't installed or its version lacks the requested `level`.
  */
 export function autoShareScope(opts: PackageShareScopeOptions = {}): string {
-  const {
-    level = "minor",
-    projectPath,
-    dependency = "@angular/core",
-    prefix = "ng",
-  } = opts;
+  const { level = 'minor', from, dependency = '@angular/core', prefix = 'ng' } = opts;
+  if ((opts as { projectPath?: unknown }).projectPath !== undefined) {
+    throw new Error("autoShareScope's projectPath is renamed `from`; it names a folder.");
+  }
 
-  let dir = inferProjectPath(projectPath);
-  while (
-    !existsSync(path.join(dir, "package.json")) &&
-    path.dirname(dir) !== dir
-  )
-    dir = path.dirname(dir);
+  // Without a builder (another tool loading the config) the adapter's own install resolves it.
+  const root = configWorkspaceRoot();
+  const anchor = from
+    ? path.join(path.resolve(root ?? process.cwd(), from), 'noop.js')
+    : root
+      ? path.join(root, 'noop.js')
+      : import.meta.url;
 
-  const pkgPath = path.join(dir, "package.json");
-  const pkg = existsSync(pkgPath)
-    ? JSON.parse(readFileSync(pkgPath, "utf-8"))
-    : {};
-  const version =
-    pkg.dependencies?.[dependency] ??
-    pkg.devDependencies?.[dependency] ??
-    pkg.peerDependencies?.[dependency];
-  const match = version ? /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(version) : null;
-  if (!match)
-    throw new Error(
-      `autoShareScope() could not resolve an '${dependency}' version from ${pkgPath}`,
-    );
+  let version: string | undefined;
+  try {
+    const pkgPath = createRequire(anchor).resolve(`${dependency}/package.json`);
+    version = (JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string }).version;
+  } catch {
+    version = undefined;
+  }
+  const match = version ? /^(\d+)\.(\d+)\.(\d+)/.exec(version) : null;
+  if (!match) {
+    throw new Error(`autoShareScope() could not read the installed '${dependency}' version.`);
+  }
 
   const [, major, minor, patch] = match;
-  if (level === "major") return `${prefix}${major}`;
-  if (level === "minor") {
-    if (minor === undefined)
-      throw new Error(
-        `autoShareScope({ level: 'minor' }) could not resolve a minor version from '${version}' in ${pkgPath}`,
-      );
-    return `${prefix}${major}.${minor}`;
-  }
-  if (minor === undefined || patch === undefined)
-    throw new Error(
-      `autoShareScope({ level: 'patch' }) could not resolve a patch version from '${version}' in ${pkgPath}`,
-    );
+  if (level === 'major') return `${prefix}${major}`;
+  if (level === 'minor') return `${prefix}${major}.${minor}`;
   return `${prefix}${major}.${minor}.${patch}`;
-}
-
-function fromBuilder<T>(
-  value: T | ConfigBuilder<T> | undefined,
-): T | undefined {
-  return typeof (value as ConfigBuilder<T> | undefined)?.get === "function"
-    ? (value as ConfigBuilder<T>).get()
-    : (value as T | undefined);
 }

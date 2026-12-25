@@ -89,22 +89,17 @@ function getOrCreateJsTransformerCacheStore(
 
 // No builderOptions: they reach the shared bundle only through the keyed `settings` (#148).
 export async function createNodeModulesEsbuildContext(
-  options: Omit<NormalizedContextOptions, "builderOptions">,
+  options: Pick<
+    NormalizedContextOptions,
+    "context" | "entryPoints" | "bareImports" | "outdir" | "cacheDir" | "chunks" | "platform"
+  >,
   settings: SharedBundleSettings,
 ): Promise<{
   ctx: esbuild.BuildContext;
   pluginDisposed: Promise<void>;
 }> {
-  const {
-    context,
-    entryPoints,
-    external,
-    outdir,
-    cache,
-    hash,
-    chunks,
-    platform,
-  } = options;
+  const { context, entryPoints, bareImports, outdir, cacheDir, chunks, platform } =
+    options;
 
   const workspaceRoot = context.workspaceRoot;
 
@@ -130,7 +125,7 @@ export async function createNodeModulesEsbuildContext(
     maxConcurrency: 1, // keep low for node_modules bundling
   });
   const jsTransformerCache = {
-    store: getOrCreateJsTransformerCacheStore(cache.cachePath),
+    store: getOrCreateJsTransformerCacheStore(cacheDir),
     keyBase: JSON.stringify(outputOptions),
   };
 
@@ -141,9 +136,11 @@ export async function createNodeModulesEsbuildContext(
     })),
     outdir,
     absWorkingDir: workspaceRoot,
-    entryNames: hash ? "[name]-[hash]" : "[name]",
+    // Core names every chunk and production entry by content.
+    entryNames: "[name]",
     write: false,
-    external,
+    metafile: true,
+    external: bareImports,
     logLevel: "warning",
     bundle: true,
     sourcemap: settings.sourcemap,

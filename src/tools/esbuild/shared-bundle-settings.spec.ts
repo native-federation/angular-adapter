@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { createExternalsCacheKey, type KeyedVersions } from './externals-cache-key.js';
+import { createSharedCacheKey, type KeyedVersions } from './shared-cache-key.js';
 import { resolveSharedBundleSettings } from './shared-bundle-settings.js';
 
 const versions: KeyedVersions = {
@@ -49,13 +49,13 @@ describe('resolveSharedBundleSettings', () => {
   // process), so the edited config lives in a second project instead of overwriting the first.
   it('yields a different cache key for a different .browserslistrc', async () => {
     writeBrowserslist('Chrome 120\n', 'apps/before');
-    const before = createExternalsCacheKey(
+    const before = createSharedCacheKey(
       await resolveSharedBundleSettings({} as never, contextFor('apps/before')),
       versions
     );
 
     writeBrowserslist('Chrome 120\nFirefox 120\n', 'apps/after');
-    const after = createExternalsCacheKey(
+    const after = createSharedCacheKey(
       await resolveSharedBundleSettings({} as never, contextFor('apps/after')),
       versions
     );
@@ -83,7 +83,7 @@ describe('resolveSharedBundleSettings', () => {
   it('keeps the key when only style source maps change', async () => {
     writeBrowserslist('Chrome 120\n');
     const keyFor = async (sourceMap: unknown) =>
-      createExternalsCacheKey(
+      createSharedCacheKey(
         await resolveSharedBundleSettings({ sourceMap } as never, contextFor()),
         versions
       );
@@ -97,7 +97,7 @@ describe('resolveSharedBundleSettings', () => {
   it('changes the key when script source maps become hidden', async () => {
     writeBrowserslist('Chrome 120\n');
     const keyFor = async (sourceMap: unknown) =>
-      createExternalsCacheKey(
+      createSharedCacheKey(
         await resolveSharedBundleSettings({ sourceMap } as never, contextFor()),
         versions
       );
@@ -129,7 +129,7 @@ describe('resolveSharedBundleSettings', () => {
   it('changes the key when script optimization changes', async () => {
     writeBrowserslist('Chrome 120\n');
     const keyFor = async (optimization: unknown) =>
-      createExternalsCacheKey(
+      createSharedCacheKey(
         await resolveSharedBundleSettings({ optimization } as never, contextFor()),
         versions
       );
@@ -141,7 +141,7 @@ describe('resolveSharedBundleSettings', () => {
   it('changes the key when NG_BUILD_MANGLE changes', async () => {
     writeBrowserslist('Chrome 120\n');
     const key = async () =>
-      createExternalsCacheKey(
+      createSharedCacheKey(
         await resolveSharedBundleSettings({} as never, contextFor()),
         versions
       );

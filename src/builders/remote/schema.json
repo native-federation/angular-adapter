@@ -35,7 +35,9 @@
       "description": "Debounce delay (ms) before rebuilding federation artifacts after a file change in watch mode."
     },
     "projectName": {
-      "type": "string"
+      "type": "string",
+      "description": "Ignored. The federation config's `name` names the shared cache folder.",
+      "x-deprecated": "Ignored since Native Federation 5; set `name` in federation.config.mjs."
     },
     "outputPath": {
       "description": "Output folder, relative to the workspace root. A string writes to '<outputPath>/browser'. The object form follows Angular's: files go to '<base>/<browser>', and 'browser' defaults to 'browser'; set 'browser' to '' to write directly into 'base'. The output folder is emptied when the builder starts.",
@@ -59,7 +61,8 @@
     "cacheExternalArtifacts": {
       "type": "boolean",
       "default": true,
-      "description": "Will cache the shared externals so they can be re-used between builds",
+      "description": "Ignored. Shared bundles are always cached.",
+      "x-deprecated": "Ignored since Native Federation 5: shared bundles are always cached.",
       "alias": "cache"
     },
     "cachePath": {
