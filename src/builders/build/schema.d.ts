@@ -2,7 +2,7 @@ import type { JsonObject } from "@angular-devkit/core";
 import type { ESMSInitOptions } from "es-module-shims";
 import type { Plugin } from "esbuild";
 
-export interface BuildNotificationOptions extends JsonObject {
+interface BuildNotificationOptions extends JsonObject {
   enable: boolean;
   endpoint: string;
 }
