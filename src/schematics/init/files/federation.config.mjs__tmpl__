@@ -11,24 +11,11 @@ export default withNativeFederation({
 <% } %>
   //shareScope: autoShareScope({level: 'minor'}),
 
-  shared: fromPackageJson()
-    .patch(['@angular/*'], {includeSecondaries: { keepAll: true } } ),
+  shared: fromPackageJson('package.json', { singleton: true, strictVersion: true })
+    .patch(['@angular'], { secondaries: { prune: false } }),
 
-  //sharedMappings: mappingsFromWorkspace({ singleton: true }).filter(['@my-org/*']).get(),
-
-  skip: [
-    'rxjs/ajax',
-    'rxjs/fetch',
-    'rxjs/testing',
-    'rxjs/webSocket',
-  ],
+  //sharedMappings: fromTsConfig('tsconfig.json').only(['@my-org']),
 
   // Please read our docs about configuring native federation:
-  // https://native-federation.com/docs/v4/angular-adapter/configuration/
-
-  features: {
-    denseChunking: true,
-    denseExternals: true,
-    strictImports: false
-  },
+  // https://native-federation.com/docs/angular-adapter/configuration/
 });

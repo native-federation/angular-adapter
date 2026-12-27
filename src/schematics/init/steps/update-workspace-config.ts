@@ -43,7 +43,6 @@ export function updateWorkspaceConfig(
   projectConfig.architect.build = {
     builder: '@angular-architects/native-federation:build',
     options: {
-      cacheExternalArtifacts: true,
       tsConfig: federationTsConfig,
     },
     configurations: {
@@ -100,7 +99,6 @@ export function updateWorkspaceConfig(
       target: `${projectName}:serve-original:development`,
       tsConfig: federationTsConfig,
       rebuildDelay: 500,
-      cacheExternalArtifacts: true,
       dev: true,
       devServer: true,
       port: 0,
