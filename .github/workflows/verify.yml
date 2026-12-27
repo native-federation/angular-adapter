@@ -1,9 +1,9 @@
 name: Code checks
 on:
   push:
-    branches: [main, '21.x.x']
+    branches: [main, '21.x.x', v5-release]
   pull_request:
-    branches: [main, '21.x.x']
+    branches: [main, '21.x.x', v5-release]
 permissions:
   contents: read
 jobs:
