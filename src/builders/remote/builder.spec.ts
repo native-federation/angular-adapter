@@ -2,9 +2,8 @@ import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { createRequire } from 'node:module';
 import * as path from 'path';
 import { deleteOutputDir } from '@angular/build/private';
-import { buildForFederation, rebuildForFederation } from '@softarc/native-federation';
 import { AbortedError, logger } from '@softarc/native-federation/internal';
-import type { Mock, MockInstance } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import { copyAllAssets, copyChangedAssets } from './assets.js';
 import runRemoteBuilderAndExit, { runRemoteBuilder } from './builder.js';
@@ -34,32 +33,35 @@ vi.mock('fs', async importOriginal => ({
   mkdirSync: () => undefined,
 }));
 const sourceFileCacheDirs = vi.hoisted(() => [] as string[]);
+const invalidate = vi.hoisted(() => vi.fn());
 vi.mock('@angular/build/private', () => ({
   deleteOutputDir: vi.fn(async () => {}),
   SourceFileCache: class {
     constructor(persistentCachePath: string) {
       sourceFileCacheDirs.push(persistentCachePath);
     }
+    invalidate = invalidate;
   },
 }));
 const federationOptions = vi.hoisted(() => [] as unknown[]);
+type BuildOptions = { modifiedFiles?: string[]; signal?: AbortSignal };
+const fb = vi.hoisted(() => ({
+  config: { name: 'remote', shared: {} },
+  inputs: [],
+  build: vi.fn(async (_opts?: BuildOptions) => {}),
+  close: vi.fn(async () => {}),
+}));
 vi.mock('@softarc/native-federation', () => ({
-  buildForFederation: vi.fn(async () => {}),
-  rebuildForFederation: vi.fn(async () => {}),
-  getExternals: () => [],
-  normalizeFederationOptions: async (options: unknown) => {
-    federationOptions.push(options);
-    return {
-      config: { shared: {} },
-      options: { federationCache: { bundlerCache: {} } },
-    };
+  federationBuilder: {
+    init: async ({ options }: { options: unknown }) => {
+      federationOptions.push(options);
+      return fb;
+    },
   },
-  setBuildAdapter: () => {},
-  createFederationCache: () => ({}),
 }));
 vi.mock('@softarc/native-federation/internal', async importOriginal => ({
   ...(await importOriginal<object>()),
-  logger: { info: () => {}, verbose: () => {}, error: vi.fn(), measure: () => {} },
+  logger: { info() {}, warn() {}, verbose() {}, error: vi.fn(), measure() {} },
   setLogLevel: () => {},
   syncNfFileWatcher: () => {},
   linkedSharedDirs: () => [],
@@ -82,17 +84,14 @@ vi.mock('./change-watcher.js', async importOriginal => {
   };
 });
 const adapterOptions = vi.hoisted(() => [] as unknown[]);
-const adapter = vi.hoisted(() => ({ dispose: vi.fn(async () => {}) }));
 vi.mock('../../tools/esbuild/angular-esbuild-adapter.js', () => ({
   createAngularBuildAdapter: async (options: unknown) => {
     adapterOptions.push(options);
-    return adapter;
+    return {};
   },
 }));
 vi.mock('../../utils/disk-case.js', () => ({ withDiskCaseWorkspaceRoot: (c: unknown) => c }));
 vi.mock('../../utils/check-for-invalid-imports.js', () => ({ checkForInvalidImports: () => {} }));
-vi.mock('../../utils/warn-flat-externals.js', () => ({ warnFlatExternals: () => {} }));
-vi.mock('../../utils/federation-source-files.js', () => ({ federationSourceFiles: () => [] }));
 vi.mock('../../utils/resolve-cache-path.js', async importOriginal => ({
   ...(await importOriginal<object>()),
   resolveCachePath: () => '/cache',
@@ -115,11 +114,9 @@ vi.mock('./assets.js', () => ({
   normalizeRemoteAssetEntries: () => [],
 }));
 
-const rebuild = rebuildForFederation as unknown as Mock<
-  (...args: Parameters<typeof rebuildForFederation>) => Promise<unknown>
->;
-const rebuiltPaths = () => rebuild.mock.calls.map(c => c[3]);
-const signalOf = (args: Parameters<typeof rebuildForFederation>) => args[4] as AbortSignal;
+// The first fb.build() of a run is its full build; only a rebuild passes modifiedFiles.
+const rebuild = vi.fn(async (_opts: BuildOptions) => {});
+const rebuiltPaths = () => rebuild.mock.calls.map(([opts]) => opts.modifiedFiles);
 
 // Polls on real immediates: vi.waitFor would advance the fake clock and fire debounces itself.
 const untilRebuilds = async (n: number) => {
@@ -175,6 +172,9 @@ describe('runRemoteBuilder watch loop', () => {
     // The config has no clearMocks, so a call count would carry over from the previous case.
     vi.clearAllMocks();
     rebuild.mockReset();
+    fb.build.mockImplementation(async opts => {
+      if (opts?.modifiedFiles) await rebuild(opts);
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
@@ -204,7 +204,7 @@ describe('runRemoteBuilder watch loop', () => {
     await builder.return?.();
   });
 
-  // #239, second path: the second save interrupts the rebuild after rebuildForFederation
+  // #239, second path: the second save interrupts the rebuild after fb.build
   // returned, so the cancelled run reaches the abort check having taken A.
   it('rebuilds a path whose re-save interrupted the rebuild after bundling', async () => {
     const builder = startWatch();
@@ -252,17 +252,17 @@ describe('runRemoteBuilder watch loop', () => {
     const builder = startWatch();
     await builder.next();
 
-    rebuild.mockImplementationOnce(async (...args) => {
+    rebuild.mockImplementationOnce(async ({ signal }) => {
       save('/ws/c.ts');
       fireDebounce();
       await tick();
       save('/ws/b.ts');
-      if (signalOf(args).aborted) throw new AbortedError('first');
+      if (signal!.aborted) throw new AbortedError('first');
     });
-    rebuild.mockImplementationOnce(async (...args) => {
+    rebuild.mockImplementationOnce(async ({ signal }) => {
       fireDebounce();
       await tick();
-      if (signalOf(args).aborted) throw new AbortedError('second');
+      if (signal!.aborted) throw new AbortedError('second');
     });
     save('/ws/a.ts');
     fireDebounce();
@@ -310,6 +310,22 @@ describe('runRemoteBuilder watch loop', () => {
       ['/ws/a.svg'],
     ]);
     expect(passed).toBe(copied);
+    await builder.return?.();
+  });
+
+  // Core builds in full after a failure and then passes the adapter no list to invalidate.
+  it('invalidates the compiler cache itself before each rebuild', async () => {
+    const builder = startWatch();
+    await builder.next();
+
+    save('/ws/a.ts');
+    fireDebounce();
+    await builder.next();
+
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(new Set(['/ws/a.ts']));
+    expect(invalidate.mock.invocationCallOrder[0]).toBeLessThan(
+      rebuild.mock.invocationCallOrder[0]!
+    );
     await builder.return?.();
   });
 
@@ -363,12 +379,12 @@ describe('runRemoteBuilder failure paths', () => {
   }
 
   const failFederationBuild = () =>
-    vi.mocked(buildForFederation).mockRejectedValueOnce(
+    fb.build.mockRejectedValueOnce(
       new Error('Could not resolve ./missing.ts')
     );
 
   beforeEach(() => {
-    adapter.dispose.mockClear();
+    fb.close.mockClear();
     fakeNfWatcher.close.mockClear();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
@@ -386,7 +402,7 @@ describe('runRemoteBuilder failure paths', () => {
     expect(await runOnce(runRemoteBuilder(options, context))).toEqual([{ success: false }]);
     vi.runAllTimers();
 
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
     expect(exit).not.toHaveBeenCalled();
   });
 
@@ -398,7 +414,7 @@ describe('runRemoteBuilder failure paths', () => {
 
     expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
   });
 
   it('cleans up when copying the assets throws', async () => {
@@ -409,7 +425,7 @@ describe('runRemoteBuilder failure paths', () => {
 
     expect(fakeNfWatcher.changeWatcher?.dispose).toHaveBeenCalledOnce();
     expect(fakeNfWatcher.close).toHaveBeenCalledOnce();
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
   });
 
   // This runs before the try/finally, so a watcher created earlier would stay open.

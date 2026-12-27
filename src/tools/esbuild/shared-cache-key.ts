@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import * as esbuild from 'esbuild';
-import type { ExternalsCacheKey } from '@softarc/native-federation/domain';
+import type { SharedCacheKey } from '@softarc/native-federation/domain';
 
 import type { SharedBundleSettings } from './shared-bundle-settings.js';
 
@@ -26,10 +26,10 @@ export function readKeyedVersions(): KeyedVersions {
   };
 }
 
-export function createExternalsCacheKey(
+export function createSharedCacheKey(
   settings: SharedBundleSettings,
   versions: KeyedVersions = readKeyedVersions()
-): ExternalsCacheKey {
+): SharedCacheKey {
   const loader = Object.entries(settings.loader ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
   const define = Object.entries(settings.define ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
 

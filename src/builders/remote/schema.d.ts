@@ -9,10 +9,12 @@ export interface NfRemoteBuilderSchema extends JsonObject {
   watch: boolean;
   watchLinkedDeps?: boolean;
   outputPath?: string | { base: string; browser?: string };
+  /** @deprecated Ignored; the federation config's `name` names the shared cache folder. */
   projectName?: string;
   federationConfigPath?: string;
   verbose?: boolean;
   entryPoints?: string[];
+  /** @deprecated Ignored; shared bundles are always cached. */
   cacheExternalArtifacts?: boolean;
   cachePath?: string;
   sharedPackagesSourceMap?: boolean;

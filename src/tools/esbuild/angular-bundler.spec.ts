@@ -43,12 +43,11 @@ function makeOptions(overrides: Partial<NormalizedContextOptions> = {}) {
       getProjectMetadata: async () => ({ root: 'apps/example' }),
     },
     entryPoints: [{ fileName: 'apps/example/src/main.ts', outName: 'main.js' }],
-    external: [],
+    bareImports: [],
     outdir: '/out',
-    tsConfigPath: 'apps/example/tsconfig.app.json',
-    mappedPaths: {},
-    cache: { bundlerCache: { loadResultCache: {} }, cachePath: '/cache' },
-    hash: false,
+    tsConfig: 'apps/example/tsconfig.app.json',
+    sourceFileCache: { loadResultCache: {} },
+    cacheDir: '/cache',
     ...overrides,
   } as unknown as NormalizedContextOptions;
 }
@@ -63,14 +62,6 @@ beforeEach(() => {
 });
 
 describe('createAngularEsbuildContext', () => {
-  it('throws when no tsconfig is configured', async () => {
-    const options = makeOptions({ tsConfigPath: undefined });
-
-    await expect(createAngularEsbuildContext(options, 'mapping-or-exposed')).rejects.toThrow(
-      'tsConfigPath is required'
-    );
-  });
-
   // #98
   it('passes the normalized tsconfig path to esbuild, not only to the plugin', async () => {
     await createAngularEsbuildContext(makeOptions(), 'mapping-or-exposed');
@@ -197,13 +188,14 @@ describe('createAngularEsbuildContext', () => {
   // #145: the #128 fix only covered the app build; exposes still inlined synthesized deep imports.
   it('externalizes synthesized deep imports into shared mappings', async () => {
     await createAngularEsbuildContext(
-      makeOptions({ mappedPaths: { [path.join(workspaceRoot, 'libs/ui/src/index.ts')]: '@myorg/ui' } }),
+      makeOptions({ resolveMappingImport: () => '@myorg/ui' }),
       'mapping-or-exposed'
     );
 
     expect(lastBuildOptions().plugins!.map(p => p.name)).toEqual([
       'angular-compiler',
       'nf-shared-mappings',
+      'nf-trailing-slash',
       'commonjs',
       'angular-sourcemap-ignorelist',
     ]);
@@ -214,6 +206,7 @@ describe('createAngularEsbuildContext', () => {
 
     expect(lastBuildOptions().plugins!.map(p => p.name)).toEqual([
       'angular-compiler',
+      'nf-trailing-slash',
       'commonjs',
       'angular-sourcemap-ignorelist',
     ]);
@@ -227,9 +220,9 @@ describe('createAngularEsbuildContext', () => {
         .mock.calls.at(-1)![0] as CompilerPluginOptions;
     }
 
-    it('keeps dev mode unminified with dev: false and optimization off', async () => {
+    it('keeps dev mode unminified with optimization off', async () => {
       await createAngularEsbuildContext(
-        makeOptions({ dev: false } as Partial<NormalizedContextOptions>),
+        makeOptions(),
         'mapping-or-exposed'
       );
 
@@ -242,10 +235,9 @@ describe('createAngularEsbuildContext', () => {
       expect(pluginOptions().advancedOptimizations).toBe(false);
     });
 
-    it('disables dev mode and minifies with dev: true and optimization on', async () => {
+    it('disables dev mode and minifies with optimization on', async () => {
       await createAngularEsbuildContext(
         makeOptions({
-          dev: true,
           builderOptions: { optimization: true, sourceMap: false },
         } as unknown as Partial<NormalizedContextOptions>),
         'mapping-or-exposed'

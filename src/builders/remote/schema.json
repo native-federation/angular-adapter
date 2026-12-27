@@ -35,7 +35,9 @@
       "description": "Debounce delay (ms) before rebuilding federation artifacts after a file change in watch mode."
     },
     "projectName": {
-      "type": "string"
+      "type": "string",
+      "description": "Ignored. The federation config's `name` names the shared cache folder.",
+      "x-deprecated": "Ignored since Native Federation 5; set `name` in federation.config.mjs."
     },
     "federationConfigPath": {
       "type": "string",
@@ -64,7 +66,8 @@
     "cacheExternalArtifacts": {
       "type": "boolean",
       "default": true,
-      "description": "Will cache the shared externals so they can be re-used between builds",
+      "description": "Ignored. Shared bundles are always cached.",
+      "x-deprecated": "Ignored since Native Federation 5: shared bundles are always cached.",
       "alias": "cache"
     },
     "cachePath": {

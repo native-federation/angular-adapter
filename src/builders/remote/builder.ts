@@ -9,31 +9,29 @@ import { deleteOutputDir, SourceFileCache } from '@angular/build/private';
 
 import { type BuilderContext, type BuilderOutput, createBuilder } from '@angular-devkit/architect';
 
-import {
-  buildForFederation,
-  rebuildForFederation,
-  getExternals,
-  normalizeFederationOptions,
-  setBuildAdapter,
-  createFederationCache,
-} from '@softarc/native-federation';
+import { stop as stopEsbuild } from 'esbuild';
+import { federationBuilder } from '@softarc/native-federation';
 import {
   logger,
   setLogLevel,
   RebuildQueue,
   AbortedError,
   syncNfFileWatcher,
-  linkedSharedDirs,
   sharedMappingDirs,
 } from '@softarc/native-federation/internal';
 
 import { createAngularBuildAdapter } from '../../tools/esbuild/angular-esbuild-adapter.js';
+import { setConfigWorkspaceRoot } from '../../config/workspace-root.js';
 import { withDiskCaseWorkspaceRoot } from '../../utils/disk-case.js';
 import { checkForInvalidImports } from '../../utils/check-for-invalid-imports.js';
-import { warnFlatExternals } from '../../utils/warn-flat-externals.js';
-import { federationSourceFiles } from '../../utils/federation-source-files.js';
 import { resolveCachePath, resolveCompilerCacheDir } from '../../utils/resolve-cache-path.js';
 import { exitAfterRun } from '../../utils/exit-after-run.js';
+import {
+  federationRunOptions,
+  linkedDirsToWatch,
+  sharedSpecifiers,
+  warnIgnoredProjectName,
+} from '../../utils/federation-run.js';
 
 import type { NfRemoteBuilderSchema, NfRemoteInternalOptions } from './schema.js';
 import { resolveNgBuilderOptions } from './resolve-ng-options.js';
@@ -75,6 +73,12 @@ export async function* runRemoteBuilder(
     ? nfBuilderOptions.entryPoints
     : undefined;
 
+  setLogLevel(nfBuilderOptions.verbose ? 'verbose' : 'info');
+
+  const cacheRoot = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
+  const compilerCacheDir = resolveCompilerCacheDir(cacheRoot, context.target!.project);
+
+  const sourceFileCache = new SourceFileCache(compilerCacheDir);
   const adapter = await createAngularBuildAdapter(
     {
       ...ngBuilderOptions,
@@ -84,18 +88,18 @@ export async function* runRemoteBuilder(
       fallbackEntryPoints: entryPoints,
       sharedPackagesSourceMap: nfBuilderOptions.sharedPackagesSourceMap,
     },
-    context
+    context,
+    {
+      sourceFileCache,
+      tsConfig: federationTsConfig,
+      cacheDir: compilerCacheDir,
+    }
   );
-  setBuildAdapter(adapter);
-  setLogLevel(nfBuilderOptions.verbose ? 'verbose' : 'info');
-
-  const cachePath = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
-  const compilerCacheDir = resolveCompilerCacheDir(cachePath, context.target!.project);
 
   const start = process.hrtime();
-  const normalized = await normalizeFederationOptions(
-    {
-      projectName: nfBuilderOptions.projectName,
+  setConfigWorkspaceRoot(context.workspaceRoot);
+  const fb = await federationBuilder.init({
+    options: federationRunOptions({
       workspaceRoot: context.workspaceRoot,
       outputPath: browserOutputPath,
       federationConfig: inferFederationConfigPath(
@@ -104,28 +108,28 @@ export async function* runRemoteBuilder(
         nfBuilderOptions.federationConfigPath
       ),
       tsConfig: federationTsConfig,
-      verbose: nfBuilderOptions.verbose,
-      watch: nfBuilderOptions.watch,
-      watchLinkedDeps: nfBuilderOptions.watchLinkedDeps === true,
       dev: !!nfBuilderOptions.dev,
       entryPoints,
-      cacheExternalArtifacts: nfBuilderOptions.cacheExternalArtifacts !== false,
-    },
-    createFederationCache(cachePath, new SourceFileCache(compilerCacheDir))
-  );
+      cacheRoot,
+    }),
+    adapter,
+  });
 
-  // Mapped paths are checked by core's normalizeFederationOptions, which sees the
-  // pruned/glob-expanded set and skips paths that were never going to be published.
-  checkForInvalidImports(Object.keys(normalized.config.shared), 'externals');
-  warnFlatExternals(normalized.config);
+  warnIgnoredProjectName(nfBuilderOptions.projectName, fb.config);
+
+  // Mapped paths are checked by core's normalize, which sees the pruned/glob-expanded set and
+  // skips paths that were never going to be published.
+  checkForInvalidImports(sharedSpecifiers(fb.config), 'shared');
 
   logger.measure(start, 'To load the federation config.');
 
-  const externals = getExternals(normalized.config);
-
   // Realpath'd dirs of npm-linked shared packages (`[]` if none, making the
   // syncNfFileWatcher calls below a no-op) so the linked lib's real source is watched.
-  const linkedDirs = linkedSharedDirs(normalized.config, normalized.options);
+  const linkedDirs = linkedDirsToWatch(
+    fb.config,
+    nfBuilderOptions.watch,
+    nfBuilderOptions.watchLinkedDeps === true
+  );
 
   const assetEntries = normalizeRemoteAssetEntries(
     nfBuilderOptions.assets,
@@ -141,7 +145,7 @@ export async function* runRemoteBuilder(
   const changeWatcher = nfBuilderOptions.watch
     ? createDebouncedChangeWatcher(nfBuilderOptions.rebuildDelay, [
         absoluteBrowserOutput,
-        cachePath,
+        cacheRoot,
       ])
     : undefined;
 
@@ -151,18 +155,17 @@ export async function* runRemoteBuilder(
     // compiled-inputs watch set structurally cannot.
     changeWatcher.watcher.addPaths([
       path.dirname(path.resolve(context.workspaceRoot, federationTsConfig)),
-      ...sharedMappingDirs(normalized.config),
+      ...sharedMappingDirs(fb.config),
     ]);
     for (const assetDir of getAssetWatchDirs(assetEntries, context.workspaceRoot)) {
       changeWatcher.watcher.addPaths(assetDir);
     }
   }
 
-  // Watch what the federation compilation actually tracked — where the cache
-  // records it depends on the TS compilation path; see federationSourceFiles.
+  // What the mapping and exposed bundles' latest builds read.
   const syncFederationWatcher = (): void => {
     if (!changeWatcher) return;
-    const files = federationSourceFiles(normalized.options.federationCache.bundlerCache);
+    const files = fb.inputs.filter(file => !file.includes('node_modules'));
     syncNfFileWatcher(changeWatcher.watcher, files, linkedDirs);
   };
 
@@ -170,7 +173,7 @@ export async function* runRemoteBuilder(
 
   try {
     try {
-      await buildForFederation(normalized.config, normalized.options, externals);
+      await fb.build({ watcher: changeWatcher?.watcher });
     } catch (e) {
       logger.error((e as Error)?.message ?? 'Building the artifacts failed');
       yield { success: false };
@@ -202,13 +205,9 @@ export async function* runRemoteBuilder(
         // "changed since the last rebuild" (#222).
         const changedFiles = [...changeWatcher.pendingPaths];
 
-        await rebuildForFederation(
-          normalized.config,
-          normalized.options,
-          externals,
-          changedFiles,
-          signal
-        );
+        // Not left to the adapter's `build`: core builds in full after a failure, without the list.
+        sourceFileCache.invalidate(new Set(changedFiles));
+        await fb.build({ modifiedFiles: changedFiles, signal, watcher: changeWatcher.watcher });
 
         await copyChangedAssets(
           assetEntries,
@@ -261,7 +260,8 @@ export async function* runRemoteBuilder(
   } finally {
     changeWatcher?.dispose();
     rebuildQueue.dispose();
-    await adapter.dispose();
+    await fb.close();
+    await stopEsbuild();
     await changeWatcher?.watcher.close();
   }
 }

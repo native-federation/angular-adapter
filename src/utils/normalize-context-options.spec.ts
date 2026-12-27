@@ -3,42 +3,36 @@ import { normalizeContextOptions } from './normalize-context-options.js';
 describe('normalizeContextOptions', () => {
   const builderOptions = { someBuilderOption: 1 } as never;
   const context = { workspaceRoot: '/ws' } as never;
-
-  const baseAdapterOptions = {
+  const compileContext = {
+    sourceFileCache: {} as never,
+    tsConfig: 'tsconfig.json',
+    cacheDir: '/cache',
+  };
+  const bundleOptions = {
+    kind: 'exposed' as const,
     entryPoints: [{ fileName: 'a.ts', outName: 'a.js' }],
-    external: ['rxjs'],
+    bareImports: Object.freeze(['rxjs']),
+    resolveMappingImport: () => null,
     outdir: '/out',
-    tsConfigPath: 'tsconfig.json',
-    mappedPaths: { foo: 'bar' },
-    cache: { cachePath: '/cache' },
-    hash: true,
     chunks: true,
-    platform: 'node',
-  } as never;
+    platform: 'node' as const,
+  };
 
-  it('passes through the provided options unchanged', () => {
-    const result = normalizeContextOptions(builderOptions, context, baseAdapterOptions);
+  it('joins what the adapter holds with what core passes per bundle', () => {
+    const { kind: _, ...perBundle } = bundleOptions;
 
-    expect(result).toMatchObject({
+    expect(normalizeContextOptions(builderOptions, context, compileContext, bundleOptions)).toEqual({
       builderOptions,
       context,
-      entryPoints: [{ fileName: 'a.ts', outName: 'a.js' }],
-      external: ['rxjs'],
-      outdir: '/out',
-      tsConfigPath: 'tsconfig.json',
-      mappedPaths: { foo: 'bar' },
-      cache: { cachePath: '/cache' },
-      hash: true,
-      chunks: true,
-      platform: 'node',
+      ...compileContext,
+      ...perBundle,
     });
   });
 
-  it('coerces a missing hash flag to false', () => {
-    const adapterOptions = { ...(baseAdapterOptions as object), hash: undefined } as never;
+  it("copies core's readonly bare imports", () => {
+    const result = normalizeContextOptions(builderOptions, context, compileContext, bundleOptions);
 
-    const result = normalizeContextOptions(builderOptions, context, adapterOptions);
-
-    expect(result.hash).toBe(false);
+    expect(() => result.bareImports.push('x')).not.toThrow();
+    expect(bundleOptions.bareImports).toEqual(['rxjs']);
   });
 });

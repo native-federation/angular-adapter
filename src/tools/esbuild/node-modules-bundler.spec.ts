@@ -3,7 +3,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vm from 'node:vm';
-import commonjsPlugin from '@chialab/esbuild-plugin-commonjs';
 
 import type { JavaScriptTransformer } from '@angular/build/private';
 
@@ -101,10 +100,7 @@ export const kinds = [typeof Delta, typeof OpIterator];
       platform: 'node',
       logLevel: 'silent',
       resolveExtensions: ['.mjs', '.js', '.cjs'],
-      plugins: [
-        createAngularLinkerPlugin(jsTransformer, advancedOptimizations, cache),
-        commonjsPlugin(),
-      ],
+      plugins: [createAngularLinkerPlugin(jsTransformer, advancedOptimizations, cache)],
     });
 
     return outfile;

@@ -8,14 +8,14 @@ import { normalizeSourceMaps } from '../../utils/normalize-build-options.js';
 import { resolveScriptSettings, type ScriptSettings } from './script-options.js';
 import type { NfInternalOptions } from '../../builders/build/schema.js';
 
-// Everything the adapter feeds into the shared externals bundle beyond what core keys itself.
+// Everything the adapter feeds into each shared bundle beyond what core keys itself.
 export interface SharedBundleSettings {
   target: string[];
   sourcemap: boolean | 'external';
   loader?: ApplicationBuilderOptions['loader'];
   define?: Record<string, string>;
   script: ScriptSettings;
-  // Not hashable, so left out of the externals cache key.
+  // Not hashable, so left out of the shared cache key.
   plugins: Plugin[];
 }
 

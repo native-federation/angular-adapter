@@ -10,7 +10,7 @@ export function resolveCachePath(workspaceRoot: string, cachePath?: string): str
 
   const resolved = path.resolve(workspaceRoot, cachePath);
 
-  // Core purges `<cachePath>/<name>` whenever its own minor changes, so a cachePath at or
+  // Core purges `<cachePath>/<name>` whenever its own version changes, so a cachePath at or
   // above the workspace root could delete a source folder named like the federation config.
   const up = path.relative(resolved, workspaceRoot);
   const isOutside = up === '..' || up.startsWith(`..${path.sep}`) || path.isAbsolute(up);
@@ -24,7 +24,7 @@ export function resolveCachePath(workspaceRoot: string, cachePath?: string): str
   return resolved;
 }
 
-// The compiler cache, versioned like Angular's own. Core's folder names hold only
+// The compiler and stylesheet caches, versioned like Angular's own. Core's folder names hold only
 // `[A-Za-z0-9_]`, so `ng-cache` never collides with the `<cacheRoot>/<name>` core purges.
 export function resolveCompilerCacheDir(
   cacheRoot: string,

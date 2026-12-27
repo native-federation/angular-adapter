@@ -2,23 +2,28 @@ import type { ApplicationBuilderOptions } from '@angular/build';
 import type { BuilderContext } from '@angular-devkit/architect';
 import type { SourceFileCache } from '@angular/build/private';
 import type {
-  FederationCache,
   EntryPoint,
-  NFBuildAdapterOptions,
+  MappingImportResolver,
+  NFBundleOptions,
 } from '@softarc/native-federation';
-import type { PathToImport } from '@softarc/native-federation/internal';
 import type { NfInternalOptions } from '../builders/build/schema';
 
-export interface NormalizedContextOptions {
+// What the adapter holds for its whole life, next to what core passes per bundle.
+export interface AngularAdapterCompileContext {
+  sourceFileCache: SourceFileCache;
+  // The federation tsconfig, as the builder passes it to core.
+  tsConfig: string;
+  // The compiler and stylesheet caches; outside core's `<cacheRoot>/<name>`, which core purges.
+  cacheDir: string;
+}
+
+export interface NormalizedContextOptions extends AngularAdapterCompileContext {
   builderOptions: ApplicationBuilderOptions & NfInternalOptions;
   context: BuilderContext;
   entryPoints: EntryPoint[];
-  external: string[];
+  bareImports: string[];
+  resolveMappingImport?: MappingImportResolver;
   outdir: string;
-  tsConfigPath?: string;
-  mappedPaths: PathToImport;
-  cache: FederationCache<SourceFileCache>;
-  hash: boolean;
   chunks?: boolean;
   platform?: 'browser' | 'node';
 }
@@ -26,19 +31,19 @@ export interface NormalizedContextOptions {
 export function normalizeContextOptions(
   builderOptions: ApplicationBuilderOptions & NfInternalOptions,
   context: BuilderContext,
-  adapterOptions: NFBuildAdapterOptions<SourceFileCache>
+  compileContext: AngularAdapterCompileContext,
+  bundleOptions: NFBundleOptions
 ): NormalizedContextOptions {
   return {
+    ...compileContext,
     builderOptions,
     context,
-    entryPoints: adapterOptions.entryPoints,
-    external: adapterOptions.external,
-    outdir: adapterOptions.outdir,
-    tsConfigPath: adapterOptions.tsConfigPath,
-    mappedPaths: adapterOptions.mappedPaths,
-    cache: adapterOptions.cache,
-    hash: !!adapterOptions.hash,
-    chunks: adapterOptions.chunks,
-    platform: adapterOptions.platform,
+    entryPoints: bundleOptions.entryPoints,
+    // Angular's options take a mutable array.
+    bareImports: [...bundleOptions.bareImports],
+    resolveMappingImport: bundleOptions.resolveMappingImport,
+    outdir: bundleOptions.outdir,
+    chunks: bundleOptions.chunks,
+    platform: bundleOptions.platform,
   };
 }

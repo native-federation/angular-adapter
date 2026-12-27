@@ -18,6 +18,7 @@ import type { NfRemoteBuilderSchema } from './schema.js';
 // async/await is downleveled).
 const fixture: Record<string, string> = {
   'package.json': JSON.stringify({
+    version: '1.0.0',
     type: 'module',
     dependencies: { '@angular/core': '*' },
     imports: {
@@ -52,19 +53,17 @@ const fixture: Record<string, string> = {
   // The adapter's own ./config export points at built files, so this uses core's.
   // Not the default path, so a builder that drops federationConfigPath fails.
   'mfe/config/federation.mjs': `
-    import { withNativeFederation } from '@softarc/native-federation/config';
+    import { fromTsConfig, withNativeFederation } from '@softarc/native-federation/config';
     export default withNativeFederation({
       name: 'mfe',
       exposes: { './Cmp': './mfe/src/cmp.ts', './Extra': './mfe/src/extra.ts' },
       shared: {
-        '@angular/core': {
-          singleton: true,
-          strictVersion: true,
-          requiredVersion: 'auto',
-          includeSecondaries: { keepAll: true },
+        packages: {
+          '@angular/core': { singleton: true, strictVersion: true, secondaries: { prune: false } },
         },
       },
-      features: { denseExternals: true, denseChunking: true, integrityHashes: true },
+      sharedMappings: fromTsConfig('tsconfig.json'),
+      features: { integrityHashes: true },
     });`,
   'mfe/public/first.txt': 'first asset',
   'mfe/src/index.html': '<html><head></head><body></body></html>',
@@ -247,7 +246,7 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     expect(new Set(modes)).toEqual(new Set([optimization ? 'mode-production' : 'mode-development']));
     expect(readExposedModule()).toContain('flag-defined');
     // APPLICATION_FILE also matches these, so it would hide a missing one.
-    const chunks = Object.values<string[]>(readRemoteEntry().chunks).flat();
+    const chunks = Object.values<{ other?: string[] }>(readRemoteEntry().chunks).flatMap(c => c.other ?? []);
     expect(chunks).not.toEqual([]);
     expect(remoteFiles).toEqual(expect.arrayContaining(chunks));
     expect(missing).toEqual([]);

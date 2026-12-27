@@ -1,37 +1,43 @@
 import * as fs from 'fs';
 import * as esbuild from 'esbuild';
+import type { Mock } from 'vitest';
 import { AbortedError } from '@softarc/native-federation/internal';
 
 import { createAngularBuildAdapter } from './angular-esbuild-adapter.js';
 import { createAngularEsbuildContext } from './angular-bundler.js';
 import { createNodeModulesEsbuildContext } from './node-modules-bundler.js';
 import { normalizeContextOptions } from '../../utils/normalize-context-options.js';
-import { createExternalsCacheKey } from './externals-cache-key.js';
+import { createSharedCacheKey } from './shared-cache-key.js';
 import { resolveSharedBundleSettings } from './shared-bundle-settings.js';
-import { entriesByOutputName } from './output-entries.js';
+import { classifyOutputs, type OutputKind } from './bundle-outputs.js';
 
 vi.mock('fs');
 vi.mock('esbuild', () => ({ stop: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('./angular-bundler.js', () => ({ createAngularEsbuildContext: vi.fn() }));
 vi.mock('./node-modules-bundler.js', () => ({ createNodeModulesEsbuildContext: vi.fn() }));
 vi.mock('../../utils/normalize-context-options.js', () => ({ normalizeContextOptions: vi.fn() }));
-vi.mock('./externals-cache-key.js', () => ({ createExternalsCacheKey: vi.fn() }));
+vi.mock('./shared-cache-key.js', () => ({ createSharedCacheKey: vi.fn() }));
 vi.mock('./shared-bundle-settings.js', () => ({ resolveSharedBundleSettings: vi.fn() }));
-vi.mock('./output-entries.js', () => ({ entriesByOutputName: vi.fn() }));
+vi.mock('./bundle-outputs.js', () => ({ classifyOutputs: vi.fn() }));
 
 const sharedBundleSettings = { target: ['chrome120'], sourcemap: false as const, plugins: [] };
-const externalsCacheKey = { adapter: 'adapter@1.0.0', options: { target: 'chrome120' } };
+const sharedCacheKey = { adapter: 'adapter@1.0.0', options: { target: 'chrome120' } };
 
 const ngBuilderOptions = {} as never;
 const mapping = { kind: 'mapping' } as never;
 const exposed = { kind: 'exposed' } as never;
 const shared = { kind: 'shared' } as never;
 const context = { workspaceRoot: '/ws' } as never;
+const metafile = { inputs: {}, outputs: {} };
+const sourceFileCache: { invalidate: Mock; referencedFiles?: string[] } = { invalidate: vi.fn() };
+const compileContext = { sourceFileCache, tsConfig: 'tsconfig.json', cacheDir: '/c' } as never;
+const createAdapter = () => createAngularBuildAdapter(ngBuilderOptions, context, compileContext);
 
 function makeCtx() {
   return {
     rebuild: vi.fn().mockResolvedValue({
       outputFiles: [{ path: '/tmp/build/main.js', contents: new TextEncoder().encode('code') }],
+      metafile,
     }),
     dispose: vi.fn().mockResolvedValue(undefined),
   };
@@ -42,20 +48,19 @@ function normalizedWith(overrides: Record<string, unknown> = {}) {
     builderOptions: ngBuilderOptions,
     context,
     entryPoints: [{ fileName: 'a.ts', outName: 'a.js' }],
-    external: [],
+    bareImports: [],
     outdir: '/out',
-    cache: { bundlerCache: { invalidate: vi.fn(), loadResultCache: {} }, cachePath: '/c' },
-    hash: false,
     ...overrides,
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sourceFileCache.referencedFiles = undefined;
   vi.mocked(normalizeContextOptions).mockReturnValue(normalizedWith() as never);
   vi.mocked(resolveSharedBundleSettings).mockResolvedValue(sharedBundleSettings);
-  vi.mocked(createExternalsCacheKey).mockReturnValue(externalsCacheKey);
-  vi.mocked(entriesByOutputName).mockReturnValue(new Map());
+  vi.mocked(createSharedCacheKey).mockReturnValue(sharedCacheKey);
+  vi.mocked(classifyOutputs).mockReturnValue(new Map());
   vi.mocked(createAngularEsbuildContext).mockResolvedValue({
     ctx: makeCtx() as never,
     pluginDisposed: Promise.resolve(),
@@ -68,16 +73,16 @@ beforeEach(() => {
 
 describe('createAngularBuildAdapter', () => {
   // #148: core reads the key before setup(), so it must exist as soon as the adapter does.
-  it('exposes the externals cache key built from the resolved shared settings', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+  it('exposes the shared cache key built from the resolved shared settings', async () => {
+    const adapter = await createAdapter();
 
     expect(resolveSharedBundleSettings).toHaveBeenCalledWith(ngBuilderOptions, context);
-    expect(createExternalsCacheKey).toHaveBeenCalledWith(sharedBundleSettings);
-    expect(adapter.externalsCacheKey).toBe(externalsCacheKey);
+    expect(createSharedCacheKey).toHaveBeenCalledWith(sharedBundleSettings);
+    expect(adapter.sharedCacheKey).toBe(sharedCacheKey);
   });
 
   it('bundles shared externals with the same settings the cache key was built from', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
 
     await adapter.setup('browser-shared', shared);
 
@@ -88,21 +93,21 @@ describe('createAngularBuildAdapter', () => {
   });
 
   it('throws when build is called before setup', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await expect(adapter.build('remote')).rejects.toThrow(
       'No context found for build "remote". Call setup() first.'
     );
   });
 
   it('throws when disposing a name that was never set up', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await expect(adapter.dispose('ghost')).rejects.toThrow(
       "Could not dispose of non-existing build 'ghost'"
     );
   });
 
   it('uses the Angular esbuild context for mapping and exposed builds', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
 
     await adapter.setup('mapping-bundle', mapping);
     await adapter.setup('remote', exposed);
@@ -121,7 +126,7 @@ describe('createAngularBuildAdapter', () => {
       ctx: oldCtx as never,
       pluginDisposed: oldPluginDisposed,
     });
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     const replacing = adapter.setup('remote', exposed);
@@ -138,7 +143,7 @@ describe('createAngularBuildAdapter', () => {
   });
 
   it('uses the node_modules context for shared builds', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
 
     await adapter.setup('deps', shared);
 
@@ -151,7 +156,7 @@ describe('createAngularBuildAdapter', () => {
     // Every path "exists", so the old patch would have read and rewritten core.mjs.
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue('' as never);
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
 
     await adapter.setup('remote', exposed);
 
@@ -160,7 +165,7 @@ describe('createAngularBuildAdapter', () => {
   });
 
   it('rebuilds, writes output files and returns their paths', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     const result = await adapter.build('remote');
@@ -169,14 +174,13 @@ describe('createAngularBuildAdapter', () => {
       '/out/main.js',
       new TextEncoder().encode('code')
     );
-    expect(result).toEqual([{ fileName: '/out/main.js' }]);
+    expect(result.outputs).toEqual([{ fileName: '/out/main.js', kind: 'asset' }]);
   });
 
   // core#193: without `entry`, core matched `chunk-<hash>.js` to an exposed `./chunk`.
-  it('sets entry from the metafile on the outputs built from an entry point', async () => {
+  it('reports what classifyOutputs makes of each output', async () => {
     const entryPoints = [{ fileName: 'src/chunk.ts', outName: 'chunk.js' }];
     vi.mocked(normalizeContextOptions).mockReturnValue(normalizedWith({ entryPoints }) as never);
-    const metafile = { inputs: {}, outputs: {} };
     const ctx = makeCtx();
     ctx.rebuild.mockResolvedValue({
       outputFiles: [
@@ -189,16 +193,21 @@ describe('createAngularBuildAdapter', () => {
       ctx,
       pluginDisposed: Promise.resolve(),
     } as never);
-    vi.mocked(entriesByOutputName).mockReturnValue(new Map([['chunk-BBBB.js', 'chunk.js']]));
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    vi.mocked(classifyOutputs).mockReturnValue(
+      new Map<string, OutputKind>([
+        ['/ws/dist/chunk-AAAA.js', 'chunk'],
+        ['/ws/dist/chunk-BBBB.js', { entry: 'chunk.js' }],
+      ])
+    );
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     const result = await adapter.build('remote');
 
-    expect(entriesByOutputName).toHaveBeenCalledWith(metafile, entryPoints, '/ws');
-    expect(result).toEqual([
-      { fileName: '/out/chunk-AAAA.js' },
-      { fileName: '/out/chunk-BBBB.js', entry: 'chunk.js' },
+    expect(classifyOutputs).toHaveBeenCalledWith(metafile, entryPoints, '/ws');
+    expect(result.outputs).toEqual([
+      { fileName: '/out/chunk-AAAA.js', kind: 'chunk' },
+      { fileName: '/out/chunk-BBBB.js', kind: 'entry', entry: 'chunk.js' },
     ]);
   });
 
@@ -216,12 +225,13 @@ describe('createAngularBuildAdapter', () => {
           },
         },
       ],
+      metafile,
     });
     vi.mocked(createAngularEsbuildContext).mockResolvedValue({
       ctx,
       pluginDisposed: Promise.resolve(),
     } as never);
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     await adapter.build('remote');
@@ -242,19 +252,20 @@ describe('createAngularBuildAdapter', () => {
         { path: '/ws/app.component.css.map', contents: emptyMap },
         { path: '/ws/dist/main.js', contents: new Uint8Array() },
       ],
+      metafile,
     });
     vi.mocked(createAngularEsbuildContext).mockResolvedValue({
       ctx,
       pluginDisposed: Promise.resolve(),
     } as never);
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     const result = await adapter.build('remote');
 
-    expect(result).toEqual([
-      { fileName: '/out/app.component.css.map' },
-      { fileName: '/out/main.js' },
+    expect(result.outputs).toEqual([
+      { fileName: '/out/app.component.css.map', kind: 'asset' },
+      { fileName: '/out/main.js', kind: 'asset' },
     ]);
     expect(vi.mocked(fs.writeFileSync).mock.calls.at(1)).toEqual([
       '/out/app.component.css.map',
@@ -262,63 +273,42 @@ describe('createAngularBuildAdapter', () => {
     ]);
   });
 
-  it('invalidates the bundler cache for modified files before rebuilding', async () => {
-    const normalized = normalizedWith();
-    vi.mocked(normalizeContextOptions).mockReturnValue(normalized as never);
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+  it('invalidates the compiler cache for modified files before rebuilding', async () => {
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     await adapter.build('remote', { modifiedFiles: ['a.ts'] });
 
-    expect(normalized.cache.bundlerCache.invalidate).toHaveBeenCalledWith(new Set(['a.ts']));
+    expect(sourceFileCache.invalidate).toHaveBeenCalledWith(new Set(['a.ts']));
   });
 
-  // Angular's compiler plugin overwrites the shared cache's referencedFiles after each context's
-  // build, and core builds the exposed context last. A mapped lib's style outside the lib folder
-  // (and outside every exposed import graph) then dropped out of the federation watch set.
-  it('keeps the referenced files of every Angular context in the shared bundler cache', async () => {
-    const bundlerCache: { referencedFiles?: readonly string[] } & Record<string, unknown> = {
-      invalidate: vi.fn(),
-      loadResultCache: {},
-    };
-    vi.mocked(normalizeContextOptions).mockReturnValue(
-      normalizedWith({ cache: { bundlerCache, cachePath: '/c' } }) as never
-    );
+  // Angular's compiler plugin overwrites the shared cache's referencedFiles in every build, so
+  // each bundle has to report them before the next one builds.
+  it('reports the referenced files of each Angular bundle as its own inputs', async () => {
     const ctxReferencing = (files: string[]) => {
       const ctx = makeCtx();
       const rebuild = ctx.rebuild.getMockImplementation()!;
       ctx.rebuild.mockImplementation(async () => {
-        bundlerCache.referencedFiles = files;
+        sourceFileCache.referencedFiles = files;
         return rebuild();
       });
       return { ctx: ctx as never, pluginDisposed: Promise.resolve() };
     };
     vi.mocked(createAngularEsbuildContext)
-      .mockResolvedValueOnce(ctxReferencing(['/ws/libs/ui/card.ts', '/ws/styles/card.scss']))
-      .mockResolvedValueOnce(ctxReferencing(['/ws/src/exposed.ts', '/ws/src/exposed.html']));
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+      .mockResolvedValueOnce(ctxReferencing(['/ws/styles/card.scss']))
+      .mockResolvedValueOnce(ctxReferencing(['/ws/src/exposed.html']));
+    const adapter = await createAdapter();
     await adapter.setup('mapping-bundle', mapping);
     await adapter.setup('mapping-or-exposed', exposed);
+    await adapter.setup('browser-shared', shared);
 
-    await adapter.build('mapping-bundle');
-    await adapter.build('mapping-or-exposed');
-
-    expect([...bundlerCache.referencedFiles!].sort()).toEqual([
-      '/ws/libs/ui/card.ts',
-      '/ws/src/exposed.html',
-      '/ws/src/exposed.ts',
-      '/ws/styles/card.scss',
-    ]);
-
-    // A disposed context's files leave the union.
-    await adapter.dispose('mapping-or-exposed');
-    await adapter.build('mapping-bundle');
-
-    expect(bundlerCache.referencedFiles).toEqual(['/ws/libs/ui/card.ts', '/ws/styles/card.scss']);
+    expect((await adapter.build('mapping-bundle')).inputs).toEqual(['/ws/styles/card.scss']);
+    expect((await adapter.build('mapping-or-exposed')).inputs).toEqual(['/ws/src/exposed.html']);
+    expect((await adapter.build('browser-shared')).inputs).toEqual([]);
   });
 
   it('throws AbortedError when the signal is already aborted', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     await expect(
@@ -326,19 +316,19 @@ describe('createAngularBuildAdapter', () => {
     ).rejects.toBeInstanceOf(AbortedError);
   });
 
-  it('disposes all cached contexts and stops esbuild on a full dispose', async () => {
+  it('disposes all cached contexts on a full dispose, leaving esbuild to the builder', async () => {
     const ctx = makeCtx();
     vi.mocked(createAngularEsbuildContext).mockResolvedValue({
       ctx: ctx as never,
       pluginDisposed: Promise.resolve(),
     });
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('remote', exposed);
 
     await adapter.dispose();
 
     expect(ctx.dispose).toHaveBeenCalledTimes(1);
-    expect(esbuild.stop).toHaveBeenCalledTimes(1);
+    expect(esbuild.stop).not.toHaveBeenCalled();
     // cache is cleared, so a subsequent build fails again
     await expect(adapter.build('remote')).rejects.toThrow('No context found');
   });
@@ -357,7 +347,7 @@ describe('createAngularBuildAdapter', () => {
       pluginDisposed: Promise.resolve(),
     });
 
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('mapping-bundle', mapping);
     await adapter.setup('mapping-or-exposed', exposed);
     await adapter.setup('browser-shared', shared);
@@ -379,7 +369,7 @@ describe('createAngularBuildAdapter', () => {
       ctx: makeCtx() as never,
       pluginDisposed,
     });
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
     await adapter.setup('mapping-bundle', mapping);
 
     let done = false;
@@ -393,7 +383,7 @@ describe('createAngularBuildAdapter', () => {
   });
 
   it('is a no-op when there are no mapping or exposed contexts', async () => {
-    const adapter = await createAngularBuildAdapter(ngBuilderOptions, context);
+    const adapter = await createAdapter();
 
     await expect(adapter.disposeFederationContexts()).resolves.toBeUndefined();
   });

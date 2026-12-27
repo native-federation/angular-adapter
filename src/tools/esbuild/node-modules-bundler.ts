@@ -8,6 +8,7 @@ import { JavaScriptTransformer } from "@angular/build/private";
 import type { NormalizedContextOptions } from "../../utils/normalize-context-options.js";
 import type { SharedBundleSettings } from "./shared-bundle-settings.js";
 import { getScriptBuildOptions } from "./script-options.js";
+import { createSharedRequirePlugin } from "./shared-require-plugin.js";
 import { createSourcemapIgnorelistPlugin } from "./sourcemap-ignorelist-plugin.js";
 
 const LINKER_DECLARATION_PREFIX = "ɵɵngDeclare";
@@ -43,7 +44,7 @@ export function createAngularLinkerPlugin(
   return {
     name: "angular-linker",
     setup(build) {
-      build.onLoad({ filter: /\.m?js$/ }, async (args) => {
+      build.onLoad({ filter: /\.m?js$/, namespace: "file" }, async (args) => {
         const contents = await fs.promises.readFile(args.path, "utf-8");
 
         const needsLinking = requiresLinking(args.path, contents);
@@ -89,27 +90,19 @@ function getOrCreateJsTransformerCacheStore(
 
 // No builderOptions: they reach the shared bundle only through the keyed `settings` (#148).
 export async function createNodeModulesEsbuildContext(
-  options: Omit<NormalizedContextOptions, "builderOptions">,
+  options: Pick<
+    NormalizedContextOptions,
+    "context" | "entryPoints" | "bareImports" | "outdir" | "cacheDir" | "chunks" | "platform"
+  >,
   settings: SharedBundleSettings,
 ): Promise<{
   ctx: esbuild.BuildContext;
   pluginDisposed: Promise<void>;
 }> {
-  const {
-    context,
-    entryPoints,
-    external,
-    outdir,
-    cache,
-    hash,
-    chunks,
-    platform,
-  } = options;
+  const { context, entryPoints, bareImports, outdir, cacheDir, chunks, platform } =
+    options;
 
   const workspaceRoot = context.workspaceRoot;
-
-  const commonjsPluginModule = await import("@chialab/esbuild-plugin-commonjs");
-  const commonjsPlugin = commonjsPluginModule.default;
 
   const { define: scriptDefine, ...scriptOptions } = getScriptBuildOptions(
     settings.script,
@@ -130,7 +123,7 @@ export async function createNodeModulesEsbuildContext(
     maxConcurrency: 1, // keep low for node_modules bundling
   });
   const jsTransformerCache = {
-    store: getOrCreateJsTransformerCacheStore(cache.cachePath),
+    store: getOrCreateJsTransformerCacheStore(cacheDir),
     keyBase: JSON.stringify(outputOptions),
   };
 
@@ -141,9 +134,11 @@ export async function createNodeModulesEsbuildContext(
     })),
     outdir,
     absWorkingDir: workspaceRoot,
-    entryNames: hash ? "[name]-[hash]" : "[name]",
+    // Core names every chunk and production entry by content.
+    entryNames: "[name]",
     write: false,
-    external,
+    metafile: true,
+    external: bareImports,
     logLevel: "warning",
     bundle: true,
     sourcemap: settings.sourcemap,
@@ -156,7 +151,7 @@ export async function createNodeModulesEsbuildContext(
     banner: { js: NG_SERVER_MODE_BANNER },
     plugins: [
       createAngularLinkerPlugin(jsTransformer, advancedOptimizations, jsTransformerCache),
-      commonjsPlugin(),
+      createSharedRequirePlugin(bareImports, platform ?? "browser"),
       createSourcemapIgnorelistPlugin(),
       ...settings.plugins,
     ],

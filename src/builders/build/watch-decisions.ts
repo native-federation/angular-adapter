@@ -37,11 +37,14 @@ export function createFederationFreshness(): FederationFreshness {
 // The watch loop only sees the buffer; that's safe because every cancel comes with a new trigger.
 export function createPendingRebuild(
   buffer: Pick<NfFileWatcher, "get" | "clear"> | undefined,
+  ignoredDirs: readonly string[] = [],
 ): (rebuild: (paths: string[]) => Promise<unknown>) => Promise<void> {
   const pending = new Set<string>();
 
   return async (rebuild) => {
-    for (const p of buffer?.get() ?? []) pending.add(p);
+    for (const p of buffer?.get() ?? []) {
+      if (!isUnderAnyDir(p, ignoredDirs)) pending.add(p);
+    }
     buffer?.clear();
     await rebuild([...pending]);
     pending.clear();

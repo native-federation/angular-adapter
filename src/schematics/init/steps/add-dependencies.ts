@@ -30,7 +30,7 @@ export function addDependencies(
 
   addDependency('dependencies', 'es-module-shims', '^2.8.0');
 
-  addDependency('devDependencies', '@softarc/native-federation-orchestrator', '^4.11.0', true);
+  addDependency('devDependencies', '@softarc/native-federation-orchestrator', '5.0.0-next.2', true);
 
   if (ssr) {
     console.log('SSR detected ...');

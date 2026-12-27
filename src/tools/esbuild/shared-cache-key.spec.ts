@@ -3,10 +3,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-  createExternalsCacheKey,
+  createSharedCacheKey,
   readKeyedVersions,
   type KeyedVersions,
-} from './externals-cache-key.js';
+} from './shared-cache-key.js';
 import type { SharedBundleSettings } from './shared-bundle-settings.js';
 
 const versions: KeyedVersions = {
@@ -29,9 +29,9 @@ const settings: SharedBundleSettings = {
 };
 
 const keyOf = (s: Partial<SharedBundleSettings> = {}, v: Partial<KeyedVersions> = {}) =>
-  JSON.stringify(createExternalsCacheKey({ ...settings, ...s }, { ...versions, ...v }));
+  JSON.stringify(createSharedCacheKey({ ...settings, ...s }, { ...versions, ...v }));
 
-describe('createExternalsCacheKey', () => {
+describe('createSharedCacheKey', () => {
   const baseline = keyOf();
 
   it('is stable for identical inputs', () => {

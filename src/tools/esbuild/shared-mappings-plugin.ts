@@ -1,16 +1,15 @@
 import type { Plugin, PluginBuild } from 'esbuild';
 import * as path from 'path';
-import {
-  createMappingImportResolver,
-  type PathToImport,
-} from '@softarc/native-federation/internal';
+import type { MappingImportResolver } from '@softarc/native-federation';
 
 // esbuild's `external` only matches the unresolved specifier, so it misses the deep relative
 // paths Angular emits for references it synthesizes — a template dependency reached through an
 // imported NgModule, say — which would then be inlined alongside the federated copy.
-export function createSharedMappingsPlugin(sharedMappings: PathToImport): Plugin {
-  const resolveMapping = createMappingImportResolver(sharedMappings);
-
+// `resolverForRun` is called at the start of every run: a resolver answers from the barrels as it
+// first read them, and Angular, not core, schedules the app build's rebuilds.
+export function createSharedMappingsPlugin(
+  resolverForRun: () => MappingImportResolver | undefined
+): Plugin {
   return {
     name: 'nf-shared-mappings',
     setup(build: PluginBuild) {
@@ -22,17 +21,16 @@ export function createSharedMappingsPlugin(sharedMappings: PathToImport): Plugin
         return;
       }
 
-      // The context outlives every rebuild it serves, so a barrel edited under `ng serve` would
-      // otherwise keep answering from the surface cached on the first build.
+      let resolveMapping: MappingImportResolver | undefined;
       build.onStart(() => {
-        resolveMapping.reset();
+        resolveMapping = resolverForRun();
       });
 
       build.onResolve({ filter: /^[.]/ }, args => {
         const isImport = args.kind === 'import-statement' || args.kind === 'dynamic-import';
         // Angular's virtual modules ('angular:polyfills' and friends) resolve against the
         // workspace root, so the path joined below would not be the one the importer meant.
-        if (!isImport || args.namespace !== 'file') {
+        if (!resolveMapping || !isImport || args.namespace !== 'file') {
           return {};
         }
 

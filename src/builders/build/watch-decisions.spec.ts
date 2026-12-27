@@ -325,6 +325,19 @@ describe("createPendingRebuild", () => {
     expect(buffer.dirty.size).toBe(0);
   });
 
+  // The build's own writes would otherwise come back as a save.
+  it("leaves out paths under the ignored dirs", async () => {
+    const buffer = createBuffer("/ws/dist/remoteEntry.json", "/ws/src/a.ts");
+    const calls: string[][] = [];
+
+    await createPendingRebuild(buffer, ["/ws/dist"])(async (paths) => {
+      calls.push(paths);
+    });
+
+    expect(calls).toEqual([["/ws/src/a.ts"]]);
+    expect(buffer.dirty.size).toBe(0);
+  });
+
   it("passes no paths without a watcher", async () => {
     const calls: string[][] = [];
 

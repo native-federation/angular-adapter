@@ -18,6 +18,7 @@ import { createAwaitableCompilerPlugin } from './create-awaitable-compiler-plugi
 import type { NormalizedContextOptions } from '../../utils/normalize-context-options.js';
 import { writeContextTsConfig } from './write-context-tsconfig.js';
 import { createSharedMappingsPlugin } from './shared-mappings-plugin.js';
+import { createTrailingSlashPlugin } from './trailing-slash-plugin.js';
 import { getScriptBuildOptions, resolveScriptSettings } from './script-options.js';
 import { createSourcemapIgnorelistPlugin } from './sourcemap-ignorelist-plugin.js';
 import { NG_SERVER_MODE_BANNER } from './node-modules-bundler.js';
@@ -33,20 +34,15 @@ export async function createAngularEsbuildContext(
     builderOptions,
     context,
     entryPoints,
-    external,
+    bareImports,
     outdir,
-    cache,
-    hash,
+    sourceFileCache,
+    cacheDir,
+    tsConfig: federationTsConfig,
     chunks,
     platform,
-    mappedPaths,
+    resolveMappingImport,
   } = options;
-
-  const federationTsConfig = options.tsConfigPath;
-
-  if (!federationTsConfig) {
-    throw new Error('tsConfigPath is required for Angular/esbuild context creation');
-  }
 
   const workspaceRoot = context.workspaceRoot;
 
@@ -94,12 +90,12 @@ export async function createAngularEsbuildContext(
     ? writeContextTsConfig({
         workspaceRoot,
         tsConfigPath: federationTsConfig,
-        cacheDir: cache.cachePath,
+        cacheDir,
         bundleName,
         entryPoints,
         fallbackEntryPoints: builderOptions.fallbackEntryPoints,
       })
-    : path.join(workspaceRoot, federationTsConfig);
+    : path.resolve(workspaceRoot, federationTsConfig);
 
   const pluginOptions: CompilerPluginOptions = {
     sourcemap: !!sourcemapOptions.scripts && (sourcemapOptions.hidden ? 'external' : true),
@@ -108,8 +104,8 @@ export async function createAngularEsbuildContext(
     jit: false,
     advancedOptimizations: scriptSettings.optimize,
     fileReplacements,
-    sourceFileCache: cache.bundlerCache,
-    loadResultCache: cache.bundlerCache.loadResultCache,
+    sourceFileCache,
+    loadResultCache: sourceFileCache.loadResultCache,
     incremental: true,
     includeTestMetadata: !optimizationOptions.scripts,
     instrumentForCoverage: builderOptions.instrumentForCoverage,
@@ -127,7 +123,7 @@ export async function createAngularEsbuildContext(
     outputNames,
     includePaths: builderOptions.stylePreprocessorOptions?.includePaths,
     sass: builderOptions?.stylePreprocessorOptions?.sass as BundleStylesheetOptions['sass'],
-    externalDependencies: external,
+    externalDependencies: bareImports,
     target,
     inlineStyleLanguage: builderOptions.inlineStyleLanguage ?? 'css',
     preserveSymlinks: builderOptions.preserveSymlinks,
@@ -135,8 +131,8 @@ export async function createAngularEsbuildContext(
     postcssConfiguration,
     cacheOptions: {
       enabled: true,
-      basePath: cache.cachePath,
-      path: cache.cachePath,
+      basePath: cacheDir,
+      path: cacheDir,
     },
   };
 
@@ -165,10 +161,11 @@ export async function createAngularEsbuildContext(
     })),
     outdir,
     absWorkingDir: workspaceRoot,
-    entryNames: hash ? '[name]-[hash]' : '[name]',
+    // Core names every chunk and production entry by content.
+    entryNames: '[name]',
     write: false,
     metafile: true,
-    external,
+    external: bareImports,
     logLevel: 'warning',
     bundle: true,
     sourcemap: !!sourcemapOptions.scripts && (sourcemapOptions.hidden ? 'external' : true),
@@ -182,7 +179,8 @@ export async function createAngularEsbuildContext(
     plugins: [
       compilerPlugin,
       // Angular's synthesized deep imports would otherwise inline a second copy of a mapped lib.
-      ...(Object.keys(mappedPaths).length > 0 ? [createSharedMappingsPlugin(mappedPaths)] : []),
+      ...(resolveMappingImport ? [createSharedMappingsPlugin(() => resolveMappingImport)] : []),
+      createTrailingSlashPlugin(bareImports),
       commonjsPlugin(),
       createSourcemapIgnorelistPlugin(),
       ...customPlugins,

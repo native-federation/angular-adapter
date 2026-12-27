@@ -504,6 +504,24 @@ describe('translateFederationArtifacts', () => {
     expect(copyTargets.some(p => p.endsWith('browser/fr/remoteEntry.json'))).toBe(true);
   });
 
+  it('copies nf-graph.json next to each remoteEntry', () => {
+    translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws');
+
+    expect(fs.copyFileSync).toHaveBeenCalledWith(
+      '/ws/dist/browser/en/nf-graph.json',
+      '/ws/dist/browser/de/nf-graph.json'
+    );
+  });
+
+  // `features.importGraph: false`, after a build that did write one.
+  it('removes an old nf-graph.json when the build wrote none', () => {
+    vi.mocked(fs.existsSync).mockImplementation(file => !String(file).endsWith('nf-graph.json'));
+
+    translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws');
+
+    expect(fs.rmSync).toHaveBeenCalledWith('/ws/dist/browser/de/nf-graph.json', { force: true });
+  });
+
   it('resolves output, binary and cwd against workspaceRoot', async () => {
     translateFederationArtifacts(i18n, ['de'], 'dist/browser', federationFiles, '/ws');
 

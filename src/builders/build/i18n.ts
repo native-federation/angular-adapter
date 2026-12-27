@@ -268,9 +268,14 @@ function refreshManifestIntegrity(localePath: string, manifestPath: string) {
 
 function copyRemoteEntry(targetPaths: string[], sourceLocalePath: string) {
   const remoteEntry = path.join(sourceLocalePath, 'remoteEntry.json');
+  const importGraph = path.join(sourceLocalePath, 'nf-graph.json');
 
   for (const targetPath of targetPaths) {
     fs.copyFileSync(remoteEntry, path.join(targetPath, 'remoteEntry.json'));
+
+    const targetGraph = path.join(targetPath, 'nf-graph.json');
+    if (fs.existsSync(importGraph)) fs.copyFileSync(importGraph, targetGraph);
+    else fs.rmSync(targetGraph, { force: true });
   }
 }
 

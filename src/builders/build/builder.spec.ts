@@ -1,7 +1,6 @@
 import type { BuilderContext, BuilderOutput } from "@angular-devkit/architect";
 import { buildApplication } from "@angular/build";
 import { serveWithVite } from "@angular/build/private";
-import { buildForFederation, rebuildForFederation } from "@softarc/native-federation";
 import { logger } from "@softarc/native-federation/internal";
 import type { MockInstance } from "vitest";
 
@@ -11,8 +10,17 @@ import { getI18nConfig, translateFederationArtifacts } from "./i18n.js";
 // runBuilder is exported through ./internal, so it has to leave the process to its caller: only
 // the CLI entry exits (#237). Everything it reaches outside this file is faked.
 const adapter = vi.hoisted(() => ({
-  dispose: vi.fn(async () => {}),
   disposeFederationContexts: vi.fn(async () => {}),
+}));
+const fb = vi.hoisted(() => ({
+  config: { name: "app", shared: {}, sharedMappings: {} },
+  options: { outputPath: "dist/app/browser", workspaceRoot: "/ws" },
+  inputs: [],
+  outputFiles: [],
+  bareImports: [],
+  build: vi.fn(async () => {}),
+  close: vi.fn(async () => {}),
+  createMappingImportResolver: () => undefined,
 }));
 
 vi.mock("./setup-builder-env-variables.js", () => ({}));
@@ -36,23 +44,12 @@ vi.mock("@angular/build/private", () => ({
   serveWithVite: vi.fn(() => {
     throw new Error("a one-shot build does not start the dev server");
   }),
-  SourceFileCache: class {},
+  SourceFileCache: class {
+    invalidate() {}
+  },
 }));
-vi.mock("@softarc/native-federation", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  buildForFederation: vi.fn(async () => {}),
-  rebuildForFederation: vi.fn(async () => {}),
-  getExternals: () => [],
-  normalizeFederationOptions: async () => ({
-    config: { shared: {}, sharedMappings: {} },
-    options: {
-      federationCache: { bundlerCache: {} },
-      outputPath: "dist/app/browser",
-      workspaceRoot: "/ws",
-    },
-  }),
-  setBuildAdapter: () => {},
-  createFederationCache: () => ({}),
+vi.mock("@softarc/native-federation", () => ({
+  federationBuilder: { init: async () => fb },
 }));
 vi.mock("@softarc/native-federation/internal", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -82,12 +79,6 @@ vi.mock("../../utils/disk-case.js", () => ({
 }));
 vi.mock("../../utils/check-for-invalid-imports.js", () => ({
   checkForInvalidImports: () => {},
-}));
-vi.mock("../../utils/warn-flat-externals.js", () => ({
-  warnFlatExternals: () => {},
-}));
-vi.mock("../../utils/federation-source-files.js", () => ({
-  federationSourceFiles: () => [],
 }));
 vi.mock("../../utils/resolve-cache-path.js", () => ({
   resolveCachePath: () => "/cache",
@@ -139,20 +130,20 @@ describe("runBuilder", () => {
     expect(await runOnce()).toEqual([{ success: true }]);
     vi.runAllTimers();
 
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
     expect(exit).not.toHaveBeenCalled();
   });
 
   // This path used to call process.exit(1) before anything was disposed.
   it("reports a failed federation build as a result, after cleaning up", async () => {
-    vi.mocked(buildForFederation).mockRejectedValueOnce(
+    fb.build.mockRejectedValueOnce(
       new Error("Could not resolve ./src/missing.ts"),
     );
 
     expect(await runOnce()).toEqual([{ success: false }]);
     vi.runAllTimers();
 
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
     expect(buildApplication).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
   });
@@ -173,7 +164,7 @@ describe("runBuilder", () => {
     vi.runAllTimers();
 
     expect(translateFederationArtifacts).toHaveBeenCalledOnce();
-    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(fb.close).toHaveBeenCalledOnce();
     expect(buildApplication).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
   });
@@ -188,7 +179,7 @@ describe("runBuilder", () => {
       // Stay in flight, as Angular does: a next output or an end would interrupt the rebuild.
       await vi.waitFor(() => expect(logger.error).toHaveBeenCalled());
     } as unknown as typeof buildApplication);
-    vi.mocked(rebuildForFederation).mockRejectedValueOnce(
+    fb.build.mockResolvedValueOnce().mockRejectedValueOnce(
       new Error("Could not resolve ./src/missing.ts"),
     );
 
@@ -201,7 +192,7 @@ describe("runBuilder", () => {
 
   // Guards the wiring: createBuilder(runBuilder) would pass every other spec.
   it("exits 1 from the CLI entry once the run has ended", async () => {
-    vi.mocked(buildForFederation).mockRejectedValueOnce(
+    fb.build.mockRejectedValueOnce(
       new Error("Could not resolve ./src/missing.ts"),
     );
 
