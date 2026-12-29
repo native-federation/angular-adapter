@@ -42,6 +42,7 @@ function makeOptions(overrides: Partial<NormalizedContextOptions> = {}) {
       logger: { warn: vi.fn() },
       getProjectMetadata: async () => ({ root: 'apps/example' }),
     },
+    kind: 'mapping',
     entryPoints: [{ fileName: 'apps/example/src/main.ts', outName: 'main.js' }],
     bareImports: [],
     outdir: '/out',
@@ -94,6 +95,7 @@ describe('createAngularEsbuildContext', () => {
       tsConfigPath: 'apps/example/tsconfig.app.json',
       cacheDir: '/cache',
       bundleName: 'mapping-bundle',
+      kind: 'mapping',
       entryPoints: [{ fileName: 'apps/example/src/main.ts', outName: 'main.js' }],
       fallbackEntryPoints: ['apps/example/src/main.ts'],
     });

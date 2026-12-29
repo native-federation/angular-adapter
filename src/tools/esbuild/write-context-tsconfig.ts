@@ -1,4 +1,4 @@
-import type { EntryPoint } from '@softarc/native-federation';
+import type { EntryPoint, NFBundleOptions } from '@softarc/native-federation';
 import { createHash } from 'crypto';
 import path from 'path';
 import fs from 'fs';
@@ -11,6 +11,7 @@ export interface ContextTsConfigOptions {
   tsConfigPath: string;
   cacheDir: string;
   bundleName: string;
+  kind: NFBundleOptions['kind'];
   entryPoints: EntryPoint[];
   fallbackEntryPoints?: string[];
 }
@@ -21,7 +22,7 @@ const warnedAboutFiles = new Set<string>();
 
 // One tsconfig per build context, so each program holds only its own entry points (#138).
 export function writeContextTsConfig(options: ContextTsConfigOptions): string {
-  const { workspaceRoot, tsConfigPath, cacheDir, bundleName, entryPoints } = options;
+  const { workspaceRoot, tsConfigPath, cacheDir, bundleName, kind, entryPoints } = options;
   const federationTsConfig = path.resolve(workspaceRoot, tsConfigPath);
 
   if (!fs.existsSync(federationTsConfig)) {
@@ -52,8 +53,8 @@ export function writeContextTsConfig(options: ContextTsConfigOptions): string {
         : (options.fallbackEntryPoints ?? []).map(file => path.resolve(workspaceRoot, file))
     ),
   ]
-    // TypeScript rejects these as root files without allowJs (TS6504); esbuild still bundles them.
-    .filter(file => federation.allowJs || !JAVASCRIPT.test(file))
+    // Without allowJs TypeScript rejects these (TS6504); with it, a mapped library stays unlinked.
+    .filter(file => (federation.allowJs && kind !== 'mapping') || !JAVASCRIPT.test(file))
     .map(toPosix);
 
   const contextDir = path.join(cacheDir, 'tsconfig');

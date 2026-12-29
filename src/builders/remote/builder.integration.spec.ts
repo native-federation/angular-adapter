@@ -94,6 +94,20 @@ const fixture: Record<string, string> = {
     }`,
 };
 
+// The partially compiled form in which ng-packagr ships a component.
+const partialComponent = `
+  import * as i0 from '@angular/core';
+  export class Ui {
+    static ɵfac = i0.ɵɵngDeclareFactory({
+      minVersion: '12.0.0', version: '22.0.0', ngImport: i0, type: Ui,
+      deps: [], target: i0.ɵɵFactoryTarget.Component,
+    });
+    static ɵcmp = i0.ɵɵngDeclareComponent({
+      minVersion: '14.0.0', version: '22.0.0', ngImport: i0, type: Ui,
+      isStandalone: true, selector: 'x-ui', template: '<p>from-built-lib</p>', isInline: true,
+    });
+  }`;
+
 const remoteOptions = {
   projectName: 'mfe',
   tsConfig: 'mfe/tsconfig.federation.json',
@@ -200,6 +214,16 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     write('dist/ui/fesm2022/ui.mjs', code);
   };
 
+  const allowJs = () =>
+    write(
+      'mfe/tsconfig.federation.json',
+      JSON.stringify({
+        extends: '../tsconfig.json',
+        files: [],
+        compilerOptions: { allowJs: true },
+      })
+    );
+
   const collect = async (run: AsyncIterable<BuilderOutput>) => {
     const successes: boolean[] = [];
     for await (const { success } of run) successes.push(success);
@@ -211,6 +235,11 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
 
   const readRemoteEntry = () =>
     JSON.parse(fs.readFileSync(remoteOutput('remoteEntry.json'), 'utf8'));
+
+  const findSharedLibrary = () =>
+    readRemoteEntry().shared.find(
+      (entry: { packageName: string }) => entry.packageName === '@ws/ui'
+    );
 
   const readExposedModule = () => {
     const remoteEntry = readRemoteEntry();
@@ -294,15 +323,7 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
         shared: { packages: { '@angular/core': { singleton: true, strictVersion: true } } },
       });`
     );
-    write(
-      'dist/ui/fesm2022/ui.mjs',
-      `
-      import * as i0 from '@angular/core';
-      export class Ui {
-        static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: '12.0.0', version: '22.0.0', ngImport: i0, type: Ui, deps: [], target: i0.ɵɵFactoryTarget.Component });
-        static ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: '14.0.0', version: '22.0.0', type: Ui, isStandalone: true, selector: 'x-ui', ngImport: i0, template: '<p>from-built-lib</p>', isInline: true });
-      }`
-    );
+    write('dist/ui/fesm2022/ui.mjs', partialComponent);
 
     expect(await collect(runRemote())).toEqual([true]);
 
@@ -317,12 +338,39 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
 
     expect(await collect(runRemote())).toEqual([true]);
 
-    const shared = readRemoteEntry().shared.find(
-      (entry: { packageName: string }) => entry.packageName === '@ws/ui'
-    );
+    const shared = findSharedLibrary();
     expect(shared).toMatchObject({ version: '2.0.0' });
     expect(fs.readFileSync(remoteOutput(shared.entries['@ws/ui']), 'utf8')).toContain('from-built-lib');
     expect(readExposedModule()).not.toContain('from-built-lib');
+  });
+
+  // As a root file of the program, TypeScript would emit it without linking it.
+  it('links a mapped, partially compiled library with allowJs', async () => {
+    allowJs();
+    mapBuiltLibrary(`${partialComponent}\nexport const label = 'from-built-lib';`);
+
+    expect(await collect(runRemote())).toEqual([true]);
+
+    const shared = findSharedLibrary();
+    const code = fs.readFileSync(remoteOutput(shared.entries['@ws/ui']), 'utf8');
+    expect(code).toContain('defineComponent');
+    expect(code).not.toContain('ngDeclare');
+  });
+
+  // cmp.ts reaches the program only through the JavaScript file that imports it.
+  it('compiles a component that a JavaScript expose imports with allowJs', async () => {
+    allowJs();
+    write('mfe/src/hand-written.js', `export { Cmp } from './cmp';`);
+    write(
+      'mfe/config/federation.mjs',
+      fixture['mfe/config/federation.mjs']!.replace('src/cmp.ts', 'src/hand-written.js')
+    );
+
+    expect(await collect(runRemote())).toEqual([true]);
+
+    const exposed = readExposedModule();
+    expect(exposed).toContain('flag-defined');
+    expect(exposed).toContain('defineComponent');
   });
 
   it('fails the first build on a name the shared file does not export', async () => {

@@ -19,13 +19,11 @@ describe('normalizeContextOptions', () => {
   };
 
   it('joins what the adapter holds with what core passes per bundle', () => {
-    const { kind: _, ...perBundle } = bundleOptions;
-
     expect(normalizeContextOptions(builderOptions, context, compileContext, bundleOptions)).toEqual({
       builderOptions,
       context,
       ...compileContext,
-      ...perBundle,
+      ...bundleOptions,
     });
   });
 

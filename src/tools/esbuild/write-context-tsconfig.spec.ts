@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { logger } from '@softarc/native-federation/internal';
 
 import { writeContextTsConfig } from './write-context-tsconfig.js';
-import type { EntryPoint } from '@softarc/native-federation';
+import type { EntryPoint, NFBundleOptions } from '@softarc/native-federation';
 
 function entry(fileName: string): EntryPoint {
   return { fileName, outName: 'out.js' } as EntryPoint;
@@ -81,8 +81,14 @@ describe('writeContextTsConfig', () => {
     vi.restoreAllMocks();
   });
 
-  const write = (bundleName: string, entryPoints: EntryPoint[], fallbackEntryPoints?: string[]) =>
+  const write = (
+    bundleName: string,
+    entryPoints: EntryPoint[],
+    fallbackEntryPoints?: string[],
+    kind: NFBundleOptions['kind'] = 'exposed'
+  ) =>
     writeContextTsConfig({
+      kind,
       workspaceRoot: ws,
       tsConfigPath: 'projects/mfe1/tsconfig.federation.json',
       cacheDir,
@@ -94,6 +100,7 @@ describe('writeContextTsConfig', () => {
   it('throws naming the tsconfig when the file the target points at is missing', () => {
     expect(() =>
       writeContextTsConfig({
+        kind: 'exposed',
         workspaceRoot: ws,
         tsConfigPath: 'projects/mfe2/tsconfig.federation.json',
         cacheDir,
@@ -138,6 +145,7 @@ describe('writeContextTsConfig', () => {
 
     const mfe1 = write('mapping-or-exposed', [entry('./projects/mfe1/src/bootstrap.ts')]);
     const mfe2 = writeContextTsConfig({
+      kind: 'exposed',
       workspaceRoot: ws,
       tsConfigPath: 'projects/mfe2/tsconfig.federation.json',
       cacheDir,
@@ -204,27 +212,45 @@ describe('writeContextTsConfig', () => {
       expect(diagnose(written)).toEqual([]);
     });
 
-    it.each([
+    // Mapped ones are built libraries that need the linker; hand-written exposes may bring in
+    // TypeScript files of their own, which only the program can compile.
+    describe.each([
       ['allowJs', 'tsconfig.federation.json', { allowJs: true }],
       ['an inherited allowJs', 'tsconfig.app.json', { allowJs: true }],
       ['checkJs, which implies allowJs', 'tsconfig.app.json', { checkJs: true }],
-    ])('keeps them in the program with %s', (_, file, compilerOptions) => {
-      touch(
-        ws,
-        `projects/mfe1/${file}`,
-        JSON.stringify({
-          ...(file === 'tsconfig.federation.json' && { extends: './tsconfig.app.json' }),
-          compilerOptions: { noEmit: true, ...compilerOptions },
-        })
-      );
+    ])('with %s', (_, file, compilerOptions) => {
+      beforeEach(() => {
+        touch(
+          ws,
+          `projects/mfe1/${file}`,
+          JSON.stringify({
+            ...(file === 'tsconfig.federation.json' && { extends: './tsconfig.app.json' }),
+            compilerOptions: { noEmit: true, ...compilerOptions },
+          })
+        );
+      });
 
-      const written = write(
-        'mapping-or-exposed',
-        jsEntries.map(entryFile => entry(path.join(ws, entryFile)))
-      );
+      const writeAs = (kind: NFBundleOptions['kind']) =>
+        write(
+          'some-bundle',
+          jsEntries.map(entryFile => entry(path.join(ws, entryFile))),
+          undefined,
+          kind
+        );
 
-      expect(filesOf(written)).toEqual(jsEntries.map(f => posix(path.join(ws, f))));
-      expect(diagnose(written)).toEqual([]);
+      it('leaves them out of a mapping bundle', () => {
+        const written = writeAs('mapping');
+
+        expect(filesOf(written)).toEqual([]);
+        expect(diagnose(written)).toEqual([]);
+      });
+
+      it('keeps them in an exposed bundle', () => {
+        const written = writeAs('exposed');
+
+        expect(filesOf(written)).toEqual(jsEntries.map(f => posix(path.join(ws, f))));
+        expect(diagnose(written)).toEqual([]);
+      });
     });
 
     it('leaves them out when allowJs is off next to checkJs', () => {

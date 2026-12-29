@@ -20,6 +20,7 @@ export interface AngularAdapterCompileContext {
 export interface NormalizedContextOptions extends AngularAdapterCompileContext {
   builderOptions: ApplicationBuilderOptions & NfInternalOptions;
   context: BuilderContext;
+  kind: NFBundleOptions['kind'];
   entryPoints: EntryPoint[];
   bareImports: string[];
   resolveMappingImport?: MappingImportResolver;
@@ -38,6 +39,7 @@ export function normalizeContextOptions(
     ...compileContext,
     builderOptions,
     context,
+    kind: bundleOptions.kind,
     entryPoints: bundleOptions.entryPoints,
     // Angular's options take a mutable array.
     bareImports: [...bundleOptions.bareImports],

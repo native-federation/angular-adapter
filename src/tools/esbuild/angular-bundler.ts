@@ -33,6 +33,7 @@ export async function createAngularEsbuildContext(
   const {
     builderOptions,
     context,
+    kind,
     entryPoints,
     bareImports,
     outdir,
@@ -92,6 +93,7 @@ export async function createAngularEsbuildContext(
         tsConfigPath: federationTsConfig,
         cacheDir,
         bundleName,
+        kind,
         entryPoints,
         fallbackEntryPoints: builderOptions.fallbackEntryPoints,
       })
