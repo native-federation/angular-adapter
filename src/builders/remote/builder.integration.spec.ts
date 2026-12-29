@@ -180,6 +180,26 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       createContext()
     );
 
+  // Maps @ws/ui to a folder as ng-packagr writes it, instead of to the library's source.
+  const mapBuiltLibrary = (code: string) => {
+    const tsConfig = JSON.parse(
+      fs.readFileSync(path.join(workspaceRoot, 'tsconfig.json'), 'utf8')
+    );
+    tsConfig.compilerOptions.paths = { '@ws/ui': ['./dist/ui'] };
+    write('tsconfig.json', JSON.stringify(tsConfig));
+    write(
+      'dist/ui/package.json',
+      JSON.stringify({
+        name: '@ws/ui',
+        version: '2.0.0',
+        module: 'fesm2022/ui.mjs',
+        typings: 'index.d.ts',
+      })
+    );
+    write('dist/ui/index.d.ts', 'export declare const label: string;');
+    write('dist/ui/fesm2022/ui.mjs', code);
+  };
+
   const collect = async (run: AsyncIterable<BuilderOutput>) => {
     const successes: boolean[] = [];
     for await (const { success } of run) successes.push(success);
@@ -290,6 +310,33 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     expect(exposed).toContain('from-built-lib');
     expect(exposed).toContain('defineComponent');
     expect(exposed).not.toContain('ngDeclare');
+  });
+
+  it('shares a mapped library from the built file its package.json names', async () => {
+    mapBuiltLibrary(`export const label = 'from-built-lib';`);
+
+    expect(await collect(runRemote())).toEqual([true]);
+
+    const shared = readRemoteEntry().shared.find(
+      (entry: { packageName: string }) => entry.packageName === '@ws/ui'
+    );
+    expect(shared).toMatchObject({ version: '2.0.0' });
+    expect(fs.readFileSync(remoteOutput(shared.entries['@ws/ui']), 'utf8')).toContain('from-built-lib');
+    expect(readExposedModule()).not.toContain('from-built-lib');
+  });
+
+  it('fails the first build on a name the shared file does not export', async () => {
+    // The typings still declare `label`, so TypeScript passes and only core can notice.
+    mapBuiltLibrary(`export const renamed = 'from-built-lib';`);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    onTestFinished(() => errorSpy.mockRestore());
+
+    expect(await collect(runRemote())).toEqual([false]);
+
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.stringMatching(/^'@ws\/ui' has no export 'label' \(imported by '.+\.js'\)\./)
+    );
   });
 
   describe('in watch mode', () => {

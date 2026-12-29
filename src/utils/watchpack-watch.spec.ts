@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createNfWatcher } from '@softarc/native-federation/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { watchpackWatch } from './watchpack-watch';
 
@@ -122,5 +123,34 @@ describe('watchpackWatch', () => {
     seen.length = 0;
     fs.writeFileSync(path.join(dist, 'main.js'), 'three');
     await waitFor(() => seen.some(f => f.endsWith('main.js')));
+  });
+
+  // Without polling watchpack stays on the deleted folder, so core has to reopen the watch.
+  // The longer timeout lets a lost save fail on waitFor's own error.
+  it('keeps reporting saves through core once an unpolled folder is replaced', { timeout: 40_000 }, async () => {
+    const dist = path.join(root, 'dist');
+    const file = path.join(dist, 'main.js');
+    const seen = new Set<string>();
+    const watcher = createNfWatcher({ watch: watchpackWatch, onChange: p => seen.add(p) });
+    handles.push(watcher);
+
+    const saveAndWait = async (content: string) => {
+      seen.clear();
+      fs.writeFileSync(file, content);
+      await waitFor(() => seen.has(file));
+    };
+
+    fs.mkdirSync(dist);
+    fs.writeFileSync(file, 'built');
+    watcher.addPaths(dist);
+    await saveAndWait('watching');
+
+    // In one go: watchpack recovers by itself when there is a pause in between.
+    fs.rmSync(dist, { recursive: true });
+    fs.mkdirSync(dist);
+    await saveAndWait('built again');
+
+    await saveAndWait('first later save');
+    await saveAndWait('second later save');
   });
 });
