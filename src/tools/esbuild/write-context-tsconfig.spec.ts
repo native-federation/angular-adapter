@@ -26,8 +26,12 @@ function parse(configPath: string) {
 
 // What Angular's compiler plugin would report for a program built from the generated config.
 function diagnose(configPath: string): string[] {
-  const { fileNames, options } = parse(configPath);
-  const program = ts.createProgram(fileNames, options);
+  const { fileNames, options, errors } = parse(configPath);
+  const program = ts.createProgram({
+    rootNames: fileNames,
+    options,
+    configFileParsingDiagnostics: errors,
+  });
   return ts
     .getPreEmitDiagnostics(program)
     .map(d => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
@@ -148,6 +152,90 @@ describe('writeContextTsConfig', () => {
     const written = write('mapping-or-exposed', [], ['projects/mfe1/src/main.ts']);
 
     expect(parse(written).fileNames[0]).toBe(posix(path.join(ws, 'projects/mfe1/src/main.ts')));
+  });
+
+  // Core shares a library whose `paths` entry names a built folder from its JavaScript entry.
+  describe('JavaScript entry points', () => {
+    const typings = () => posix(path.join(ws, 'projects/mfe1/src/typings.d.ts'));
+    const filesOf = (written: string) => JSON.parse(fs.readFileSync(written, 'utf-8')).files;
+    const jsEntries = ['ui.mjs', 'ui.js', 'ui.cjs', 'ui.jsx'].map(file => `dist/ui/${file}`);
+
+    beforeEach(() => {
+      jsEntries.forEach(file => touch(ws, file));
+      touch(
+        ws,
+        'projects/mfe1/tsconfig.federation.json',
+        JSON.stringify({ extends: './tsconfig.app.json', include: ['src/**/*.d.ts'] })
+      );
+    });
+
+    it('keeps only the TypeScript entries of a mixed context in the program', () => {
+      const written = write('mapping-or-exposed', [
+        ...jsEntries.map(file => entry(path.join(ws, file))),
+        entry('./projects/mfe1/src/bootstrap.ts'),
+      ]);
+
+      expect(diagnose(written)).toEqual([]);
+      expect(parse(written).fileNames).toEqual([
+        posix(path.join(ws, 'projects/mfe1/src/bootstrap.ts')),
+        typings(),
+      ]);
+    });
+
+    it('writes no files, and no fallback, for a context of only JavaScript entries', () => {
+      const written = write(
+        'mapping-or-exposed',
+        [entry(path.join(ws, 'dist/ui/ui.mjs'))],
+        ['projects/mfe1/src/main.ts']
+      );
+
+      expect(filesOf(written)).toEqual([]);
+      expect(parse(written).fileNames).toEqual([typings()]);
+      expect(diagnose(written)).toEqual([]);
+    });
+
+    // Without an `include` the program is really empty: no TS18002 or TS18003 either.
+    it('accepts a program without any file', () => {
+      touch(ws, 'projects/mfe1/tsconfig.federation.json', '{ "extends": "./tsconfig.app.json" }');
+
+      const written = write('mapping-or-exposed', [entry(path.join(ws, 'dist/ui/ui.mjs'))]);
+
+      expect(parse(written).fileNames).toEqual([]);
+      expect(diagnose(written)).toEqual([]);
+    });
+
+    it.each([
+      ['allowJs', 'tsconfig.federation.json', { allowJs: true }],
+      ['an inherited allowJs', 'tsconfig.app.json', { allowJs: true }],
+      ['checkJs, which implies allowJs', 'tsconfig.app.json', { checkJs: true }],
+    ])('keeps them in the program with %s', (_, file, compilerOptions) => {
+      touch(
+        ws,
+        `projects/mfe1/${file}`,
+        JSON.stringify({
+          ...(file === 'tsconfig.federation.json' && { extends: './tsconfig.app.json' }),
+          compilerOptions: { noEmit: true, ...compilerOptions },
+        })
+      );
+
+      const written = write(
+        'mapping-or-exposed',
+        jsEntries.map(entryFile => entry(path.join(ws, entryFile)))
+      );
+
+      expect(filesOf(written)).toEqual(jsEntries.map(f => posix(path.join(ws, f))));
+      expect(diagnose(written)).toEqual([]);
+    });
+
+    it('leaves them out when allowJs is off next to checkJs', () => {
+      touch(
+        ws,
+        'projects/mfe1/tsconfig.app.json',
+        JSON.stringify({ compilerOptions: { allowJs: false, checkJs: true } })
+      );
+
+      expect(filesOf(write('mapping-or-exposed', [entry('dist/ui/ui.mjs')]))).toEqual([]);
+    });
   });
 
   it('deduplicates entry points resolving to the same file', () => {

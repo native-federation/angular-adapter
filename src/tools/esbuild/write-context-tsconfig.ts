@@ -15,6 +15,8 @@ export interface ContextTsConfigOptions {
   fallbackEntryPoints?: string[];
 }
 
+const JAVASCRIPT = /\.[cm]?jsx?$/;
+
 const warnedAboutFiles = new Set<string>();
 
 // One tsconfig per build context, so each program holds only its own entry points (#138).
@@ -49,7 +51,10 @@ export function writeContextTsConfig(options: ContextTsConfigOptions): string {
         ? resolved
         : (options.fallbackEntryPoints ?? []).map(file => path.resolve(workspaceRoot, file))
     ),
-  ].map(toPosix);
+  ]
+    // TypeScript rejects these as root files without allowJs (TS6504); esbuild still bundles them.
+    .filter(file => federation.allowJs || !JAVASCRIPT.test(file))
+    .map(toPosix);
 
   const contextDir = path.join(cacheDir, 'tsconfig');
   const contextTsConfig = path.join(
@@ -85,7 +90,7 @@ export function writeContextTsConfig(options: ContextTsConfigOptions): string {
 function readFederationTsConfig(
   workspaceRoot: string,
   federationTsConfig: string
-): { ownFiles: boolean; typeRoots: string[]; types?: string[] } {
+): { ownFiles: boolean; allowJs: boolean; typeRoots: string[]; types?: string[] } {
   // The workspace's compiler, the one Angular builds with; the adapter ships none.
   const ts: typeof TypeScript = createRequire(path.join(workspaceRoot, 'package.json'))(
     'typescript'
@@ -103,6 +108,7 @@ function readFederationTsConfig(
 
   return {
     ownFiles,
+    allowJs: options.allowJs ?? options.checkJs ?? false,
     // Defaults are resolved from the leaf config's directory, which is now the cache dir.
     typeRoots: ts.getEffectiveTypeRoots(options, ts.sys) ?? [],
     types: resolveTypes(ts, options, federationTsConfig),

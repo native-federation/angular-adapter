@@ -262,6 +262,36 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     expect(await collect(runRemote())).toEqual([false]);
   });
 
+  // What a library built with ng-packagr ships, so its tsconfig lists no file at all.
+  it('links a partially compiled JavaScript entry that is the only one', async () => {
+    write(
+      'mfe/config/federation.mjs',
+      `
+      import { withNativeFederation } from '@softarc/native-federation/config';
+      export default withNativeFederation({
+        name: 'mfe',
+        exposes: { './Ui': './dist/ui/fesm2022/ui.mjs' },
+        shared: { packages: { '@angular/core': { singleton: true, strictVersion: true } } },
+      });`
+    );
+    write(
+      'dist/ui/fesm2022/ui.mjs',
+      `
+      import * as i0 from '@angular/core';
+      export class Ui {
+        static ɵfac = i0.ɵɵngDeclareFactory({ minVersion: '12.0.0', version: '22.0.0', ngImport: i0, type: Ui, deps: [], target: i0.ɵɵFactoryTarget.Component });
+        static ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: '14.0.0', version: '22.0.0', type: Ui, isStandalone: true, selector: 'x-ui', ngImport: i0, template: '<p>from-built-lib</p>', isInline: true });
+      }`
+    );
+
+    expect(await collect(runRemote())).toEqual([true]);
+
+    const exposed = readExposedModule();
+    expect(exposed).toContain('from-built-lib');
+    expect(exposed).toContain('defineComponent');
+    expect(exposed).not.toContain('ngDeclare');
+  });
+
   describe('in watch mode', () => {
     let run: AsyncIterator<BuilderOutput>;
 
