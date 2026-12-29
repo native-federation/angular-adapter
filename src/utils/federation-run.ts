@@ -5,12 +5,13 @@ import {
   matchesName,
   type NormalizedFederationConfig,
 } from '@softarc/native-federation/internal';
-import { typescriptAnalysis, typescriptNavigator } from '@softarc/native-federation/typescript';
+import { typescriptAnalyzer } from '@softarc/native-federation-typescript-analyzer';
 
-export function federationRunOptions(
-  options: Omit<NFAdapterOptions, 'navigator' | 'analysis'>
-): NFAdapterOptions {
-  return { ...options, navigator: typescriptNavigator, analysis: typescriptAnalysis };
+export function federationRunOptions({
+  tsConfig,
+  ...options
+}: Omit<NFAdapterOptions, 'analyzer'> & { tsConfig: string }): NFAdapterOptions {
+  return { ...options, analyzer: typescriptAnalyzer({ tsConfig }) };
 }
 
 // Kept in the schemas until the Angular 23 major; core names the shared cache folder after `name`.

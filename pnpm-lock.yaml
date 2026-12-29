@@ -27,11 +27,14 @@ importers:
         specifier: ^0.19.0
         version: 0.19.1
       '@softarc/native-federation':
-        specifier: 5.0.0-next.6
-        version: 5.0.0-next.6
+        specifier: 5.0.0-next.7
+        version: 5.0.0-next.7
       '@softarc/native-federation-orchestrator':
-        specifier: 5.0.0-next.2
-        version: 5.0.0-next.2(@softarc/native-federation@5.0.0-next.6)
+        specifier: 5.0.0-next.3
+        version: 5.0.0-next.3(@softarc/native-federation@5.0.0-next.7)
+      '@softarc/native-federation-typescript-analyzer':
+        specifier: 5.0.0-next.7
+        version: 5.0.0-next.7(@softarc/native-federation@5.0.0-next.7)
       es-module-shims:
         specifier: ^2.8.0
         version: 2.8.4
@@ -1666,17 +1669,23 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==, tarball: https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.1.tgz}
 
-  '@softarc/native-federation-orchestrator@5.0.0-next.2':
-    resolution: {integrity: sha512-O66d1cDR5qv6uMWucDbR8Ax0QqSkYcezj5KZbjvB05ak75KBU1jwmE3ac1Po0H5q8+YdCvDfky82SlQ7knbQ4A==, tarball: https://registry.npmjs.org/@softarc/native-federation-orchestrator/-/native-federation-orchestrator-5.0.0-next.2.tgz}
+  '@softarc/native-federation-orchestrator@5.0.0-next.3':
+    resolution: {integrity: sha512-5oPv+z8XRicofBFkLqoxDQE+GHoqNk8cVo93b78gZqH/bJ8lAVnUoFw1lAGLyd/XeLBXZ4bLGdfESBylVGONBQ==, tarball: https://registry.npmjs.org/@softarc/native-federation-orchestrator/-/native-federation-orchestrator-5.0.0-next.3.tgz}
     engines: {node: '>=22'}
     peerDependencies:
-      '@softarc/native-federation': ~5.0.0-next.4
+      '@softarc/native-federation': ~5.0.0-next.6
     peerDependenciesMeta:
       '@softarc/native-federation':
         optional: true
 
-  '@softarc/native-federation@5.0.0-next.6':
-    resolution: {integrity: sha512-+VmGElTBnez+lZAleDxj/WW26i52fv0/26LM5anlhFEjehAmwxDnU+nONqff/WE1fxHxCMZMs3QLItLCYRfbhQ==, tarball: https://registry.npmjs.org/@softarc/native-federation/-/native-federation-5.0.0-next.6.tgz}
+  '@softarc/native-federation-typescript-analyzer@5.0.0-next.7':
+    resolution: {integrity: sha512-v7bqN9osrDGjjpeTBReTyYXAymKvwTOVUJ5yWdLONHhD3381H0kZ/O4bMLIl3ENAI07TId4oFYL/Xkc4J1mFZA==, tarball: https://registry.npmjs.org/@softarc/native-federation-typescript-analyzer/-/native-federation-typescript-analyzer-5.0.0-next.7.tgz}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@softarc/native-federation': ~5.0.0-next.7
+
+  '@softarc/native-federation@5.0.0-next.7':
+    resolution: {integrity: sha512-cjS2DovSt+rwB8Cb/7Q9h7gOZJYtiHehslr5qbYYhb7YEjKBZf5Ufw8hPelQDeBGGwfpMpgP38JG8k8WWRNt1A==, tarball: https://registry.npmjs.org/@softarc/native-federation/-/native-federation-5.0.0-next.7.tgz}
     engines: {node: '>=22'}
 
   '@standard-schema/spec@1.1.0':
@@ -4490,20 +4499,25 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@softarc/native-federation-orchestrator@5.0.0-next.2(@softarc/native-federation@5.0.0-next.6)':
+  '@softarc/native-federation-orchestrator@5.0.0-next.3(@softarc/native-federation@5.0.0-next.7)':
     dependencies:
       semver: 7.8.6
     optionalDependencies:
-      '@softarc/native-federation': 5.0.0-next.6
+      '@softarc/native-federation': 5.0.0-next.7
 
-  '@softarc/native-federation@5.0.0-next.6':
+  '@softarc/native-federation-typescript-analyzer@5.0.0-next.7(@softarc/native-federation@5.0.0-next.7)':
+    dependencies:
+      '@softarc/native-federation': 5.0.0-next.7
+      es-module-lexer: 3.0.5
+      typescript: 6.0.3
+
+  '@softarc/native-federation@5.0.0-next.7':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
       chalk: 6.0.1
       es-module-lexer: 3.0.5
       semver: 7.8.6
       tinyglobby: 0.2.17
-      typescript: 6.0.3
 
   '@standard-schema/spec@1.1.0': {}
 
