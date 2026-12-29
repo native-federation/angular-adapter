@@ -340,8 +340,12 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
 
     const shared = findSharedLibrary();
     expect(shared).toMatchObject({ version: '2.0.0' });
-    expect(fs.readFileSync(remoteOutput(shared.entries['@ws/ui']), 'utf8')).toContain('from-built-lib');
-    expect(readExposedModule()).not.toContain('from-built-lib');
+    const code = fs.readFileSync(remoteOutput(shared.entries['@ws/ui']), 'utf8');
+    expect(code).toContain('from-built-lib');
+
+    const exposed = readExposedModule();
+    expect(exposed).not.toContain('from-built-lib');
+    expect(exposed).toMatch(/from\s*["']@ws\/ui["']/);
   });
 
   // As a root file of the program, TypeScript would emit it without linking it.

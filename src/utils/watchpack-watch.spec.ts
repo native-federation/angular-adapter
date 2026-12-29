@@ -127,7 +127,9 @@ describe('watchpackWatch', () => {
 
   // Without polling watchpack stays on the deleted folder, so core has to reopen the watch.
   // The longer timeout lets a lost save fail on waitFor's own error.
-  it('keeps reporting saves through core once an unpolled folder is replaced', { timeout: 40_000 }, async () => {
+  it('keeps reporting saves through core once an unpolled folder is replaced', {
+    timeout: 40_000,
+  }, async () => {
     const dist = path.join(root, 'dist');
     const file = path.join(dist, 'main.js');
     const seen = new Set<string>();
@@ -148,6 +150,8 @@ describe('watchpackWatch', () => {
     // In one go: watchpack recovers by itself when there is a pause in between.
     fs.rmSync(dist, { recursive: true });
     fs.mkdirSync(dist);
+    // Proves nothing by itself: the removal event of the old file can satisfy it. The two later
+    // saves are the check.
     await saveAndWait('built again');
 
     await saveAndWait('first later save');
