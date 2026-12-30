@@ -18,10 +18,11 @@ import { createAwaitableCompilerPlugin } from './create-awaitable-compiler-plugi
 import type { NormalizedContextOptions } from '../../utils/normalize-context-options.js';
 import { writeContextTsConfig } from './write-context-tsconfig.js';
 import { createSharedMappingsPlugin } from './shared-mappings-plugin.js';
+import { createFileUrlPlugin } from './file-url-plugin.js';
 import { createTrailingSlashPlugin } from './trailing-slash-plugin.js';
 import { getScriptBuildOptions, resolveScriptSettings } from './script-options.js';
 import { createSourcemapIgnorelistPlugin } from './sourcemap-ignorelist-plugin.js';
-import { STYLE_ASSETS_PUBLIC_PATH } from './style-assets.js';
+import { MEDIA_NAMES, STYLE_ASSETS_PUBLIC_PATH } from './style-assets.js';
 import { NG_SERVER_MODE_BANNER } from './node-modules-bundler.js';
 
 export async function createAngularEsbuildContext(
@@ -73,8 +74,8 @@ export async function createAngularEsbuildContext(
 
   const outputNames = {
     bundles: '[name]',
-    // Flat like every other output. Only a hash, because a name may need escaping in a URL.
-    media: '[hash]',
+    // Flat like every other output.
+    media: MEDIA_NAMES,
   };
 
   let fileReplacements: Record<string, string> | undefined;
@@ -168,6 +169,7 @@ export async function createAngularEsbuildContext(
     absWorkingDir: workspaceRoot,
     // Core names every chunk and production entry by content.
     entryNames: '[name]',
+    assetNames: MEDIA_NAMES,
     write: false,
     metafile: true,
     external: bareImports,
@@ -182,6 +184,7 @@ export async function createAngularEsbuildContext(
     target: target,
     logLimit: 0,
     plugins: [
+      createFileUrlPlugin(builderOptions.loader),
       compilerPlugin,
       // Angular's synthesized deep imports would otherwise inline a second copy of a mapped lib.
       ...(resolveMappingImport ? [createSharedMappingsPlugin(() => resolveMappingImport)] : []),

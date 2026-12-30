@@ -5,6 +5,9 @@ import { loadWorkspaceTypeScript } from './workspace-typescript.js';
 // Stands in for the folder the bundle is served from, which is only known at run time.
 export const STYLE_ASSETS_PUBLIC_PATH = 'nf-style-assets:/';
 
+// Only a hash, because a name may need escaping in a URL.
+export const MEDIA_NAMES = '[hash]';
+
 const RESOLVE = '__nfResolveStyleAssets';
 
 // A page can't use a file: address, so a bundle that a server reads from disk keeps a relative one.

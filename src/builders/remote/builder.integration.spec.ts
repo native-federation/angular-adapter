@@ -1,6 +1,7 @@
 import type { BuilderContext, BuilderOutput } from '@angular-devkit/architect';
 import { type JsonObject, schema } from '@angular-devkit/core';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -457,6 +458,34 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
       ]);
     });
   });
+
+  it.each([false, true])(
+    'resolves an image that an exposed module imports (optimization: %s)',
+    async optimization => {
+      write('mfe/src/red.svg', '<svg>Red</svg>');
+      write(
+        'mfe/src/extra.ts',
+        `// @ts-expect-error The fixture has no typings for images.
+        import red from './red.svg';
+        export const image: string = red;`
+      );
+
+      expect(await collect(runRemote({ optimization, loader: { '.svg': 'file' } }))).toEqual([true]);
+
+      const { exposes } = readRemoteEntry();
+      const extra = exposes.find((expose: { key: string }) => expose.key === './Extra').outFileName;
+      // Next to its chunks, as if the browser had loaded it from there.
+      fs.writeFileSync(
+        remoteOutput('extra-on-remote.mjs'),
+        fs
+          .readFileSync(remoteOutput(extra), 'utf8')
+          .replaceAll('import.meta.url', '"https://remote/sub/Extra.js"')
+      );
+      const { image } = await import(pathToFileURL(remoteOutput('extra-on-remote.mjs')).href);
+      expect(image).toMatch(/^https:\/\/remote\/sub\/[A-Z0-9]+\.svg$/);
+      expect(fs.readFileSync(remoteOutput(path.posix.basename(image)), 'utf8')).toBe('<svg>Red</svg>');
+    }
+  );
 
   it('fails the first build on a name the shared file does not export', async () => {
     // The typings still declare `label`, so TypeScript passes and only core can notice.

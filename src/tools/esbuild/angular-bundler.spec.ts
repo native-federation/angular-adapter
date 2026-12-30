@@ -195,6 +195,7 @@ describe('createAngularEsbuildContext', () => {
     );
 
     expect(lastBuildOptions().plugins!.map(p => p.name)).toEqual([
+      'file-url',
       'angular-compiler',
       'nf-shared-mappings',
       'nf-trailing-slash',
@@ -207,6 +208,7 @@ describe('createAngularEsbuildContext', () => {
     await createAngularEsbuildContext(makeOptions(), 'mapping-or-exposed');
 
     expect(lastBuildOptions().plugins!.map(p => p.name)).toEqual([
+      'file-url',
       'angular-compiler',
       'nf-trailing-slash',
       'commonjs',

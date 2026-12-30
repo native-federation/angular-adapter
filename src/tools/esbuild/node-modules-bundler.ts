@@ -7,9 +7,11 @@ import { JavaScriptTransformer } from "@angular/build/private";
 
 import type { NormalizedContextOptions } from "../../utils/normalize-context-options.js";
 import type { SharedBundleSettings } from "./shared-bundle-settings.js";
+import { createFileUrlPlugin } from "./file-url-plugin.js";
 import { getScriptBuildOptions } from "./script-options.js";
 import { createSharedRequirePlugins } from "./shared-require-plugin.js";
 import { createSourcemapIgnorelistPlugin } from "./sourcemap-ignorelist-plugin.js";
+import { MEDIA_NAMES } from "./style-assets.js";
 
 const LINKER_DECLARATION_PREFIX = "ɵɵngDeclare";
 
@@ -138,6 +140,7 @@ export async function createNodeModulesEsbuildContext(
     absWorkingDir: workspaceRoot,
     // Core names every chunk and production entry by content.
     entryNames: "[name]",
+    assetNames: MEDIA_NAMES,
     write: false,
     metafile: true,
     external: bareImports,
@@ -152,6 +155,7 @@ export async function createNodeModulesEsbuildContext(
     logLimit: 1,
     banner: { js: NG_SERVER_MODE_BANNER },
     plugins: [
+      createFileUrlPlugin(settings.loader),
       createAngularLinkerPlugin(jsTransformer, advancedOptimizations, jsTransformerCache),
       sharedRequire.loader,
       createSourcemapIgnorelistPlugin(),

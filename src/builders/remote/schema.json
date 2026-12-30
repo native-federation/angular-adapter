@@ -193,7 +193,7 @@
     },
     "loader": {
       "type": "object",
-      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'. The URLs that 'file' emits are relative to the host page, so they don't load from a remote on another origin; prefer 'dataurl' or 'text' there.",
+      "description": "The esbuild loader for imports of a file extension, e.g. { \".svg\": \"text\" }, in exposed modules and shared externals. Same shape as @angular/build:application 'loader'. An import with 'file' gives the full URL of the file on the remote; a require() gives a URL relative to the page.",
       "patternProperties": {
         "^\\.\\S+$": { "enum": ["text", "binary", "file", "dataurl", "base64", "empty"] }
       }
