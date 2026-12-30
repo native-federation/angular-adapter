@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@softarc/native-federation/internal", () => ({
   logger: { info: vi.fn(), verbose: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -89,6 +89,13 @@ describe("createEventMiddleware", () => {
     expect(client.res.writeHead).not.toHaveBeenCalled();
   });
 
+  // It would answer the index page.
+  it.each(["", "/"])("stays inactive for the endpoint '%s'", (endpoint) => {
+    federationBuildNotifier.initialize(endpoint);
+
+    expect(federationBuildNotifier.isRunning).toBe(false);
+  });
+
   it("opens an event stream on the endpoint", () => {
     federationBuildNotifier.initialize(ENDPOINT);
 
@@ -148,6 +155,77 @@ describe("connection limit", () => {
 
     expect(evicted.written.length).toBe(writesBefore);
     expect(clients[16]!.written.at(-1)).toContain(BuildNotificationType.COMPLETED);
+  });
+});
+
+describe("the build a server states", () => {
+  // What a page compares: the build of the remoteEntry.json it loaded and the one its stream states.
+  const served = (): number =>
+    JSON.parse(
+      federationBuildNotifier
+        .stampRemoteEntry(Buffer.from(JSON.stringify({ buildNotificationsEndpoint: ENDPOINT })))
+        .toString(),
+    ).builtAt;
+  const connect = () => {
+    const client = createClient();
+    federationBuildNotifier.createEventMiddleware(() => ENDPOINT)(client.req, client.res, vi.fn());
+    return () =>
+      client.written
+        .join("")
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => JSON.parse(line.slice(6)));
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("is the one it serves, on connect", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+
+    expect(connect()()).toMatchObject([{ type: "connected", builtAt: served() }]);
+  });
+
+  it("goes up with every announcement, also without a page and within a millisecond", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+    const loaded = served();
+    federationBuildNotifier.broadcastBuildCompletion();
+    const next = served();
+    const events = connect();
+    federationBuildNotifier.broadcastBuildCompletion();
+
+    expect(next).toBeGreaterThan(loaded);
+    expect(events()).toMatchObject([
+      { type: "connected", builtAt: next },
+      { type: BuildNotificationType.COMPLETED, builtAt: served() },
+    ]);
+    expect(served()).toBeGreaterThan(next);
+  });
+
+  it("goes up after a restart", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+    federationBuildNotifier.broadcastBuildCompletion();
+    const loaded = served();
+    federationBuildNotifier.stopEventServer();
+    federationBuildNotifier.initialize(ENDPOINT);
+
+    expect(connect()()[0].builtAt).toBeGreaterThan(loaded);
+  });
+
+  // A new process knows no earlier build, so only the clock puts it ahead of a page's.
+  it("starts from the clock", () => {
+    vi.setSystemTime(Date.now() + 60_000);
+    federationBuildNotifier.initialize(ENDPOINT);
+
+    expect(served()).toBe(Date.now());
+  });
+
+  it("leaves remoteEntry.json alone without notifications", () => {
+    const body = Buffer.from('{"name":"mfe1"}');
+
+    expect(federationBuildNotifier.stampRemoteEntry(body)).toBe(body);
+    federationBuildNotifier.initialize(ENDPOINT);
+    expect(federationBuildNotifier.stampRemoteEntry(body)).toBe(body);
   });
 });
 

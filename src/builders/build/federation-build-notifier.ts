@@ -33,16 +33,19 @@ class FederationBuildNotifier {
   private cleanupInterval: NodeJS.Timeout | null = null;
   private isActive = false;
   private endpoint: string | undefined;
+  private builtAt = 0;
 
   /**
    * Initializes the SSE reloader for local development
    */
   public initialize(endpoint: string): void {
-    if (this.isActive) {
+    const address = endpoint.replace(/^\/+/, '');
+    if (this.isActive || !address) {
       return;
     }
 
-    this.endpoint = endpoint;
+    this.endpoint = `/${address}`;
+    this._raiseBuiltAt();
     this.isActive = true;
     this.startCleanup();
 
@@ -60,14 +63,27 @@ class FederationBuildNotifier {
     }
 
     return (req: IncomingMessage, res: ServerResponse, next: NextFunction) => {
-      const url = removeBaseHref(req);
-
-      if (url !== this.endpoint) {
+      if (removeBaseHref(req) !== this.endpoint) {
         return next();
       }
 
       this._setupSSEConnection(req, res);
     };
+  }
+
+  // Not written to disk: a changed asset is announced without a new remoteEntry.json.
+  public stampRemoteEntry(remoteEntry: Buffer): Buffer {
+    if (!this.isActive) return remoteEntry;
+
+    const info = JSON.parse(remoteEntry.toString('utf-8'));
+    if (!info.buildNotificationsEndpoint) return remoteEntry;
+
+    return Buffer.from(JSON.stringify({ ...info, builtAt: this.builtAt }));
+  }
+
+  // A page only reloads for a higher number, also when two builds share a millisecond.
+  private _raiseBuiltAt(): void {
+    this.builtAt = Math.max(Date.now(), this.builtAt + 1);
   }
 
   /**
@@ -90,6 +106,7 @@ class FederationBuildNotifier {
     // Send initial connection event
     this._sendEvent(res, {
       type: 'connected',
+      builtAt: this.builtAt,
       timestamp: Date.now(),
     });
 
@@ -207,8 +224,10 @@ class FederationBuildNotifier {
    * Notifies about successful federation rebuild
    */
   public broadcastBuildCompletion(): void {
+    this._raiseBuiltAt();
     this._broadcastEvent({
       type: BuildNotificationType.COMPLETED,
+      builtAt: this.builtAt,
       timestamp: Date.now(),
     });
   }

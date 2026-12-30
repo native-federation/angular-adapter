@@ -124,6 +124,35 @@ describe("createFederationFileMiddleware", () => {
     expect(next).toHaveBeenCalled();
   });
 
+  it("stamps remoteEntry.json only, and takes the ETag from the stamped bytes", () => {
+    for (const file of ["remoteEntry.json", "main.js"]) {
+      fs.writeFileSync(path.join(outputPath, file), "{}");
+    }
+    let build = 1;
+    const middleware = createFederationFileMiddleware(
+      outputPath,
+      (req) => req.url ?? "",
+      () => Buffer.from(`build ${build}`),
+    );
+    const get = (url: string, ifNoneMatch?: string) => {
+      const res = createResponse();
+      middleware({ url, headers: { "if-none-match": ifNoneMatch } }, res, vi.fn());
+      const [status, headers] = res.writeHead.mock.calls[0];
+      return { status, etag: headers.ETag, body: String(res.end.mock.calls[0][0]) };
+    };
+
+    expect(get("/main.js").body).toBe("{}");
+    const first = get("/remoteEntry.json");
+    expect(first.body).toBe("build 1");
+
+    // The file on disk stays the same: a 304 would leave the page on the old build.
+    build = 2;
+    expect(get("/remoteEntry.json", first.etag)).toMatchObject({
+      status: 200,
+      body: "build 2",
+    });
+  });
+
   describe("caching", () => {
     const etagOf = (res: ReturnType<typeof createResponse>) =>
       (res.writeHead.mock.calls[0][1] as Record<string, string>).ETag;
