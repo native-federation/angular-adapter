@@ -24,7 +24,6 @@ type MiddlewareFunction = (req: IncomingMessage, res: ServerResponse, next: Next
 const MAX_CONNECTIONS = 16;
 const RECONNECT_DELAY_MS = 5000;
 const BUILD_QUERY = '?build=';
-const MAX_ANSWERS_PER_OUTDATED_BUILD = 3;
 
 /**
  * Manages Server-Sent Events for federation hot reload in local development
@@ -42,11 +41,12 @@ class FederationBuildNotifier {
    * Initializes the SSE reloader for local development
    */
   public initialize(endpoint: string): void {
-    if (this.isActive) {
+    const address = endpoint.replace(/^\/+/, '');
+    if (this.isActive || !address) {
       return;
     }
 
-    this.endpoint = endpoint;
+    this.endpoint = `/${address}`;
     // Not a count from 0: a page from before a restart must not look up to date.
     this.buildId = Date.now();
     this.outdatedAnswers.clear();
@@ -98,7 +98,7 @@ class FederationBuildNotifier {
 
     const answers = this.outdatedAnswers.get(loadedBuild) ?? 0;
     this.outdatedAnswers.set(loadedBuild, answers + 1);
-    return answers < MAX_ANSWERS_PER_OUTDATED_BUILD;
+    return answers < MAX_CONNECTIONS;
   }
 
   /**

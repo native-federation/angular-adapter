@@ -89,6 +89,13 @@ describe("createEventMiddleware", () => {
     expect(client.res.writeHead).not.toHaveBeenCalled();
   });
 
+  // It would answer the index page.
+  it.each(["", "/"])("stays inactive for the endpoint '%s'", (endpoint) => {
+    federationBuildNotifier.initialize(endpoint);
+
+    expect(federationBuildNotifier.isRunning).toBe(false);
+  });
+
   it("opens an event stream on the endpoint", () => {
     federationBuildNotifier.initialize(ENDPOINT);
 
@@ -199,16 +206,17 @@ describe("a page that missed a build", () => {
   });
 
   // A proxy or service worker that keeps serving an old remoteEntry.json.
-  it("stops telling a page that stays outdated after three times", () => {
+  it("tells as many outdated pages as can connect, then stops", () => {
     federationBuildNotifier.initialize(ENDPOINT);
     const url = served();
     federationBuildNotifier.broadcastBuildCompletion();
 
-    const told = Array.from({ length: 5 }, () =>
+    const told = Array.from({ length: 20 }, () =>
       connectTo(url).includes(BuildNotificationType.COMPLETED),
     );
 
-    expect(told).toEqual([true, true, true, false, false]);
+    expect(told.lastIndexOf(true)).toBe(15);
+    expect(told.filter(Boolean)).toHaveLength(16);
   });
 
   it("supports an endpoint with a query of its own", () => {

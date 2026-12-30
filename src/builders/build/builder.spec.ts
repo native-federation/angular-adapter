@@ -351,12 +351,16 @@ describe("telling the page about a rebuild", () => {
 });
 
 // The page takes the address from the served remoteEntry.json, relative to where it found that file.
-it.each([undefined, "/", "/mfe1/", "/mfe1"])(
-  "tells a page that missed a build, with base href %s",
-  async (baseHref) => {
+it.each(
+  [undefined, "/", "/mfe1/", "/mfe1"].flatMap((baseHref) => [
+    [baseHref, "/events"],
+    [baseHref, "events"],
+  ]),
+)(
+  "tells a page that missed a build, with base href %s and endpoint %s",
+  async (baseHref, endpoint) => {
     const real = await vi.importActual<typeof fs>("node:fs");
     const workspaceRoot = real.mkdtempSync(path.join(os.tmpdir(), "nf-builder-"));
-    const endpoint = "/events";
     const base = (baseHref ?? "").replace(/\/$/, "");
     const request = (middleware: unknown[], url: string) => {
       const written: unknown[] = [];
@@ -367,7 +371,7 @@ it.each([undefined, "/", "/mfe1/", "/mfe1"])(
       };
       const handlers = middleware as ((req: object, res: object, next: () => void) => void)[];
       const run = (i: number): void =>
-        handlers[i]?.({ url: base + url, headers: {}, on: () => {} }, res, () => run(i + 1));
+        handlers[i]?.({ url, headers: {}, on: () => {} }, res, () => run(i + 1));
       run(0);
       return written.join("");
     };
@@ -381,9 +385,15 @@ it.each([undefined, "/", "/mfe1/", "/mfe1"])(
         path.join(output, "remoteEntry.json"),
         JSON.stringify({ buildNotificationsEndpoint: endpoint }),
       );
-      const { buildNotificationsEndpoint } = JSON.parse(request(middleware, "/remoteEntry.json"));
+      // A manifest that joins two slashes.
+      expect(request(middleware, `${base}//remoteEntry.json`)).toContain(endpoint);
+      expect(request(middleware, `/${base}/remoteEntry.json`)).toContain(endpoint);
+      const { buildNotificationsEndpoint } = JSON.parse(
+        request(middleware, `${base}/remoteEntry.json`),
+      );
       federationBuildNotifier.broadcastBuildCompletion();
-      answer = request(middleware, buildNotificationsEndpoint);
+      // As the orchestrator joins it.
+      answer = request(middleware, `${base}/${buildNotificationsEndpoint.replace(/^\//, "")}`);
       yield { success: true };
     } as unknown as typeof serveWithVite);
     fb.options.workspaceRoot = workspaceRoot;

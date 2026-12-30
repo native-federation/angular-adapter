@@ -789,10 +789,12 @@ export async function* runBuilder(
 }
 
 function removeBaseHref(req: { url?: string }, baseHref = ""): string {
-  const url = req.url ?? "";
+  // `new URL("//remoteEntry.json", …)` would read the file name as the host.
+  const oneSlash = (url: string) => url.replace(/^\/+/, "/");
+  const url = oneSlash(req.url ?? "");
   const base = baseHref.replace(/\/$/, "");
 
-  return url.startsWith(`${base}/`) ? url.slice(base.length) : url;
+  return url.startsWith(`${base}/`) ? oneSlash(url.slice(base.length)) : url;
 }
 
 /**
