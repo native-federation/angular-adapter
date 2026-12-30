@@ -13,20 +13,34 @@ import type { Plugin } from 'esbuild';
  * exports, looks like a CommonJS package. `require(x)` is then that default, without a `default`.
  */
 function toRequireResult(namespace: Record<string, unknown>): unknown {
+  // Node.js adds this name to a CommonJS file that it imports itself.
+  if ('module.exports' in namespace) return namespace['module.exports'];
   if (namespace['__esModule'] || !('default' in namespace)) return namespace;
   const names = new Set(Object.keys(Object(namespace['default'])));
   // By name, not by value: a CommonJS package may change a property after it loaded.
   const isCommonJs = Object.keys(namespace).every(
     key => key === 'default' || names.has(key) || namespace[key] === undefined
   );
-  return isCommonJs ? namespace['default'] : Object.assign({ __esModule: true }, namespace);
+  if (isCommonJs) return namespace['default'];
+
+  const result = { __esModule: true };
+  for (const key of Object.keys(namespace)) {
+    // A getter, because an ES module can change an export after it loaded.
+    Object.defineProperty(result, key, { enumerable: true, get: () => namespace[key] });
+  }
+  return result;
 }
 
-/** Turns `require()` of a shared package into an import: a browser has no `require`. */
-export function createSharedRequirePlugin(
+/**
+ * Turns `require()` of a shared package into an import: a browser has no `require`.
+ *
+ * Custom plugins go between the two: they may resolve a name first, but a loader of theirs without
+ * a namespace must not get the virtual modules.
+ */
+export function createSharedRequirePlugins(
   bareImports: readonly string[],
   platform: 'browser' | 'node'
-): Plugin {
+): { loader: Plugin; resolver: Plugin } {
   const withoutSlash = (specifier: string) => specifier.replace(/\/$/, '');
 
   // A subpath only when it is listed itself: a missing one that is optional (in a try block) has to
@@ -39,24 +53,21 @@ export function createSharedRequirePlugin(
     ) ||
     (platform === 'node' && isBuiltin(specifier));
 
-  return {
-    name: 'shared-require',
+  const loader: Plugin = {
+    name: 'shared-require-loader',
     setup(build) {
       const { sourcemap, sourcesContent } = build.initialOptions;
 
-      build.onResolve({ filter: /^[^./]/ }, ({ path: specifier, kind, namespace }) => {
-        if (kind === 'entry-point') return undefined;
-        // esbuild does not know every built-in, so it can't be left to find them external.
-        if (namespace === 'shared-import') return { path: specifier, external: true };
+      build.onResolve({ filter: /.*/, namespace: 'shared-require' }, ({ path: name }) => ({
+        path: name,
+        namespace: 'shared-import',
+      }));
 
-        const name = withoutSlash(specifier);
-        if (namespace === 'shared-require') return { path: name, namespace: 'shared-import' };
-        if (kind === 'require-call' && isRequired(specifier)) {
-          return { path: name, namespace: 'shared-require' };
-        }
-        const isSlashed = name !== specifier && bareImports.some(p => matchesName(name, p));
-        return isSlashed ? { path: name, external: true } : undefined;
-      });
+      // esbuild does not know every built-in, so it can't be left to find them external.
+      build.onResolve({ filter: /.*/, namespace: 'shared-import' }, ({ path: name }) => ({
+        path: name,
+        external: true,
+      }));
 
       // Two modules: only a CommonJS one can return a value that is not a namespace.
       build.onLoad({ filter: /.*/, namespace: 'shared-require' }, ({ path: name }) => ({
@@ -96,4 +107,22 @@ export const result = (${toRequireResult})(namespace);`,
       });
     },
   };
+
+  const resolver: Plugin = {
+    name: 'shared-require-resolver',
+    setup(build) {
+      build.onResolve({ filter: /^[^./]/ }, ({ path: specifier, kind }) => {
+        if (kind === 'entry-point') return undefined;
+
+        const name = withoutSlash(specifier);
+        if (kind === 'require-call' && isRequired(specifier)) {
+          return { path: name, namespace: 'shared-require' };
+        }
+        const isSlashed = name !== specifier && bareImports.some(p => matchesName(name, p));
+        return isSlashed ? { path: name, external: true } : undefined;
+      });
+    },
+  };
+
+  return { loader, resolver };
 }

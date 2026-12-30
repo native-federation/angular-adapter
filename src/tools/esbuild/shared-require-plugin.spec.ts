@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { Plugin } from 'esbuild';
 
 import { createNodeModulesEsbuildContext } from './node-modules-bundler.js';
 
@@ -22,6 +23,9 @@ export const other = 'other';`,
   // Names that look like files, as `chart.js` does.
   'dotted.js': `export default () => 'called';`,
   'dotted.cjs': `export default () => 'called';`,
+  live: `export default () => 'called';
+export let count = 0;
+export const increase = () => { count++; };`,
   buffer: `const Buffer = { from: () => 'npm buffer' };
 export default { Buffer };
 export { Buffer };`,
@@ -35,6 +39,7 @@ describe('require() of a shared package', () => {
     bareImports?: string[];
     platform?: 'browser' | 'node';
     optimize?: boolean;
+    plugins?: Plugin[];
   }
 
   async function bundle(
@@ -44,6 +49,7 @@ describe('require() of a shared package', () => {
       bareImports = Object.keys(PUBLISHED),
       platform = 'browser',
       optimize = false,
+      plugins = [],
     }: Options = {}
   ): Promise<{ file: string; text: string }> {
     const fileName = path.join(root, `consumer.${extension}`);
@@ -61,7 +67,7 @@ describe('require() of a shared package', () => {
       {
         target: ['es2022'],
         sourcemap: false,
-        plugins: [],
+        plugins,
         script: {
           optimize,
           allowMangle: true,
@@ -159,6 +165,63 @@ module.exports = [lib.__esModule, lib.default, lib.named];`;
 module.exports = [lib.__esModule, lib.default(), lib.other];`;
 
       expect(await run(source, { extension })).toEqual([true, 'called', 'other']);
+    });
+
+    it('sees an export of an ES module change', async () => {
+      const source = `const lib = require('live');
+const before = lib.count;
+lib.increase();
+module.exports = [before, lib.count];`;
+
+      expect(await run(source, { extension })).toEqual([0, 1]);
+    });
+
+    // Node imports these itself, and adds a `module.exports` name that core's files do not have.
+    it.each([
+      ['a function', `module.exports = () => 'called';`, `require('installed')()`],
+      [
+        'an __esModule package',
+        `Object.defineProperty(exports, '__esModule', { value: true });
+exports.default = () => 'called';`,
+        `require('installed').default()`,
+      ],
+    ])('gives a CommonJS external that Node.js loads: %s', async (_, code, call) => {
+      const dir = path.join(root, 'node_modules', 'installed');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'index.js'), code);
+      const options: Options = { extension, platform: 'node', bareImports: ['installed'] };
+
+      expect(await run(`module.exports = ${call};`, options)).toBe('called');
+    });
+
+    it('lets a custom plugin resolve the name first', async () => {
+      const plugin: Plugin = {
+        name: 'custom',
+        setup(build) {
+          build.onResolve({ filter: /^callable$/ }, () => ({ path: 'x', namespace: 'custom' }));
+          build.onLoad({ filter: /.*/, namespace: 'custom' }, () => ({
+            contents: `module.exports = () => 'custom';`,
+          }));
+        },
+      };
+      const source = `module.exports = require('callable')();`;
+
+      expect(await run(source, { extension, plugins: [plugin] })).toBe('custom');
+    });
+
+    // Without a namespace it would also match our own virtual modules, which are not on disk.
+    it.each(['callable', 'dotted.js'])('keeps %s from a custom loader of all files', async name => {
+      const plugin: Plugin = {
+        name: 'custom',
+        setup(build) {
+          build.onLoad({ filter: /.*/ }, ({ path: file }) => ({
+            contents: fs.readFileSync(file, 'utf8'),
+          }));
+        },
+      };
+      const source = `module.exports = require('${name}')();`;
+
+      expect(await run(source, { extension, plugins: [plugin] })).toBe('called');
     });
 
     it.each(['dotted.js', 'dotted.cjs'])('gives a package called %s', async name => {
