@@ -3,9 +3,9 @@ import type {
   SharedDependenciesConfig,
 } from '@softarc/native-federation/config';
 
+export { withNativeFederation } from '@softarc/native-federation/config';
 export {
   fromPackageJson,
-  withNativeFederation,
   autoShareScope,
   type FromPackageJsonOptions,
   type PackageShareScopeOptions,

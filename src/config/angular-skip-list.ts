@@ -14,6 +14,10 @@ export const NG_SKIP_LIST: string[] = [
   '@nx/angular-rspack-compiler',
   // Compiler-injected helpers: bundled into each bundle, so the app build never leaves it bare.
   'tslib',
+  // Only the server imports them and they need Node.js, but shared packages are built for the browser.
+  '@angular/platform-server',
+  '@angular/ssr',
+  'express',
 ];
 
 const TESTING = ['testing', 'testing/*', '*/testing', '*/testing/*'];

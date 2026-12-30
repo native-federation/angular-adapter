@@ -1,16 +1,13 @@
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import {
   fromPackageJson as coreFromPackageJson,
-  withNativeFederation as coreWithNativeFederation,
   type CustomDependencyConfig,
   type DependencyConfig,
-  type FederationConfig,
   type PackageJsonDependenciesBuilder,
   type SharedDependenciesConfig,
 } from '@softarc/native-federation/config';
-import type { DeclaredFederationConfig } from '@softarc/native-federation/internal';
 import { angularPresetSteps, installedFrom } from './angular-skip-list.js';
 import { configWorkspaceRoot } from './workspace-root.js';
 
@@ -24,8 +21,6 @@ export interface FromPackageJsonOptions {
    */
   defaults?: boolean;
 }
-
-const PACKAGE_JSON_FILES = Symbol('nf.packageJsonFiles');
 
 /**
  * Angular-flavored `fromPackageJson`: shares the dependencies the given package.json files
@@ -44,7 +39,7 @@ export function fromPackageJson(
   }
   // Called now, so its argument checks throw while the config loads.
   const root = coreFromPackageJson(from, cfg);
-  return recording(root, root, [], opts.defaults !== false, [from].flat());
+  return recording(root, root, [], opts.defaults !== false);
 }
 
 // Core's builder reads nothing until get(), and neither does the preset, which needs the workspace
@@ -53,10 +48,9 @@ function recording(
   root: PackageJsonDependenciesBuilder,
   shadow: PackageJsonDependenciesBuilder,
   steps: readonly Step[],
-  defaults: boolean,
-  files: string[]
+  defaults: boolean
 ): PackageJsonDependenciesBuilder {
-  const add = (step: Step) => recording(root, step(shadow), [...steps, step], defaults, files);
+  const add = (step: Step) => recording(root, step(shadow), [...steps, step], defaults);
   return {
     only: (names: string[]) => add(b => b.only(names)),
     skip: (names: string[]) => add(b => b.skip(names)),
@@ -70,7 +64,6 @@ function recording(
       const start = defaults ? await withAngularPreset(root, context.workspaceRoot) : root;
       return steps.reduce((builder, step) => step(builder), start).get(context);
     },
-    [PACKAGE_JSON_FILES]: files,
   } as PackageJsonDependenciesBuilder;
 }
 
@@ -83,50 +76,6 @@ async function withAngularPreset(
     (builder, step) => step(builder),
     root
   );
-}
-
-export function withNativeFederation(cfg: FederationConfig): DeclaredFederationConfig {
-  return coreWithNativeFederation(
-    cfg.platform ? cfg : { ...cfg, platform: getDefaultPlatform(declaredDependencies(cfg.shared)) }
-  );
-}
-
-/**
- * Package name prefixes that imply a server (Node) build. Matched with
- * `startsWith`, so secondary entry points (e.g. `@angular/ssr/node`) match too.
- */
-export const SERVER_DEPENDENCIES = ['@angular/platform-server', '@angular/ssr'];
-
-/**
- * Infers the default federation platform from dependency names: `'node'` if any of them is an
- * Angular server package, otherwise `'browser'`.
- */
-export function getDefaultPlatform(deps: string[]): 'browser' | 'node' {
-  const hasServerDep = deps.some(dep =>
-    SERVER_DEPENDENCIES.some(server => dep.startsWith(server))
-  );
-  return hasServerDep ? 'node' : 'browser';
-}
-
-// The platform must be known while the config loads: core reads it before it calls `shared.get()`.
-function declaredDependencies(shared: FederationConfig['shared']): string[] {
-  const root = configWorkspaceRoot() ?? process.cwd();
-  const files = (shared as { [PACKAGE_JSON_FILES]?: string[] } | undefined)?.[
-    PACKAGE_JSON_FILES
-  ] ?? ['package.json'];
-  const written = Object.keys((shared as SharedDependenciesConfig | undefined)?.packages ?? {});
-
-  return [
-    ...written,
-    ...files.flatMap(file => {
-      const pkgPath = path.resolve(root, file);
-      if (!existsSync(pkgPath)) return [];
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as {
-        dependencies?: Record<string, string>;
-      };
-      return Object.keys(pkg.dependencies ?? {});
-    }),
-  ];
 }
 
 export interface PackageShareScopeOptions {

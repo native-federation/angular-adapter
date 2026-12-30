@@ -2,13 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import {
-  autoShareScope,
-  fromPackageJson,
-  getDefaultPlatform,
-  SERVER_DEPENDENCIES,
-  withNativeFederation,
-} from './share-utils.js';
+import { withNativeFederation } from '../config.js';
+import { autoShareScope, fromPackageJson } from './share-utils.js';
 import { setConfigWorkspaceRoot } from './workspace-root.js';
 
 // These run on core's real config functions, in a workspace of their own.
@@ -49,6 +44,20 @@ describe('fromPackageJson', () => {
     expect(packages['rxjs']).toMatchObject({ singleton: true });
   });
 
+  // Only the server imports them, and they need Node.js.
+  it('leaves out the server packages of an app with SSR', async () => {
+    declare({
+      '@angular/core': '^22.0.0',
+      '@angular/ssr': '^22.0.0',
+      '@angular/platform-server': '^22.0.0',
+      express: '^5.0.0',
+    });
+
+    expect(Object.keys(await packagesOf(fromPackageJson('package.json')))).toEqual([
+      '@angular/core',
+    ]);
+  });
+
   it('excludes the testing entry points of @angular packages', async () => {
     const packages = await packagesOf(fromPackageJson('package.json'));
 
@@ -85,37 +94,14 @@ describe('withNativeFederation', () => {
   const platformOf = (cfg: object) =>
     (withNativeFederation({ name: 'app', ...cfg } as never) as { platform?: string }).platform;
 
-  it.each(['@angular/ssr', '@angular/platform-server'])(
-    'infers "node" when package.json declares %s',
-    name => {
-      declare({ [name]: '^22.0.0' });
-      expect(platformOf({ shared: fromPackageJson('package.json') })).toBe('node');
-    }
-  );
-
-  it('infers "browser" without a server dependency', () => {
-    declare({ '@angular/core': '^22.0.0' });
+  // #201: browsers load these bundles too, and a Node build of a library may not run there.
+  it('builds for the browser in an app with SSR', () => {
+    declare({ '@angular/ssr': '^22.0.0', '@angular/platform-server': '^22.0.0' });
     expect(platformOf({ shared: fromPackageJson('package.json') })).toBe('browser');
   });
 
-  it('infers it from the files the builder was given', () => {
-    declare({ '@angular/core': '^22.0.0' });
-    declare({ '@angular/ssr': '^22.0.0' }, 'apps/shell/package.json');
-    const shared = fromPackageJson('apps/shell/package.json').skip(['rxjs']);
-    expect(platformOf({ shared })).toBe('node');
-  });
-
-  it('infers it from packages written out', () => {
-    expect(platformOf({ shared: { packages: { '@angular/ssr': {} } } })).toBe('node');
-  });
-
   it('keeps a configured platform', () => {
-    declare({ '@angular/core': '^22.0.0' });
     expect(platformOf({ platform: 'node', shared: fromPackageJson('package.json') })).toBe('node');
-  });
-
-  it('needs neither a shared config nor a package.json', () => {
-    expect(platformOf({})).toBe('browser');
   });
 });
 
@@ -155,33 +141,5 @@ describe('autoShareScope', () => {
 
   it('names the new option when it still gets projectPath', () => {
     expect(() => autoShareScope({ projectPath: 'apps/shell' } as never)).toThrow(/`from`/);
-  });
-});
-
-describe('getDefaultPlatform', () => {
-  it.each(SERVER_DEPENDENCIES)('returns "node" when a server dep (%s) is shared', dep => {
-    expect(getDefaultPlatform([dep])).toBe('node');
-  });
-
-  it('returns "node" for secondary entry points of server deps', () => {
-    expect(getDefaultPlatform(['@angular/ssr/node'])).toBe('node');
-    expect(getDefaultPlatform(['@angular/platform-server/init'])).toBe('node');
-  });
-
-  it('returns "node" when at least one of several deps is a server dep', () => {
-    expect(getDefaultPlatform(['@angular/core', 'rxjs', '@angular/ssr'])).toBe('node');
-  });
-
-  it('returns "browser" for non-server deps', () => {
-    expect(getDefaultPlatform(['@angular/core', 'rxjs', '@angular/common'])).toBe('browser');
-  });
-
-  it('returns "browser" for an empty dep list', () => {
-    expect(getDefaultPlatform([])).toBe('browser');
-  });
-
-  it('returns "browser" for packages that merely contain a server dep name mid-string', () => {
-    // matching is prefix-based (startsWith), so this must not match
-    expect(getDefaultPlatform(['my-@angular/ssr-wrapper'])).toBe('browser');
   });
 });
