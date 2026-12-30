@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@softarc/native-federation/internal", () => ({
   logger: { info: vi.fn(), verbose: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -158,71 +158,66 @@ describe("connection limit", () => {
   });
 });
 
-describe("a page that missed a build", () => {
-  // What the page does: read the endpoint from the served remoteEntry.json, connect to it as is.
-  const served = (endpoint = ENDPOINT): string =>
+describe("the build a server states", () => {
+  // What a page compares: the build of the remoteEntry.json it loaded and the one its stream states.
+  const served = (): number =>
     JSON.parse(
       federationBuildNotifier
-        .stampRemoteEntry(Buffer.from(JSON.stringify({ buildNotificationsEndpoint: endpoint })))
+        .stampRemoteEntry(Buffer.from(JSON.stringify({ buildNotificationsEndpoint: ENDPOINT })))
         .toString(),
-    ).buildNotificationsEndpoint;
-  const connectTo = (url: string) => {
+    ).builtAt;
+  const connect = () => {
     const client = createClient();
-    federationBuildNotifier.createEventMiddleware(() => url)(client.req, client.res, vi.fn());
-    return client.written.join("");
+    federationBuildNotifier.createEventMiddleware(() => ENDPOINT)(client.req, client.res, vi.fn());
+    return () =>
+      client.written
+        .join("")
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => JSON.parse(line.slice(6)));
   };
 
-  it("hears of a build announced between its remoteEntry.json and its stream", () => {
-    federationBuildNotifier.initialize(ENDPOINT);
-    const url = served();
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
+  it("is the one it serves, on connect", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+
+    expect(connect()()).toMatchObject([{ type: "connected", builtAt: served() }]);
+  });
+
+  it("goes up with every announcement, also without a page and within a millisecond", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+    const loaded = served();
+    federationBuildNotifier.broadcastBuildCompletion();
+    const next = served();
+    const events = connect();
     federationBuildNotifier.broadcastBuildCompletion();
 
-    expect(connectTo(url)).toContain(BuildNotificationType.COMPLETED);
-    // The reloaded page is up to date, so it does not reload forever.
-    expect(connectTo(served())).not.toContain(BuildNotificationType.COMPLETED);
+    expect(next).toBeGreaterThan(loaded);
+    expect(events()).toMatchObject([
+      { type: "connected", builtAt: next },
+      { type: BuildNotificationType.COMPLETED, builtAt: served() },
+    ]);
+    expect(served()).toBeGreaterThan(next);
   });
 
-  it("hears nothing on a first load", () => {
+  it("goes up after a restart", () => {
     federationBuildNotifier.initialize(ENDPOINT);
-
-    const written = connectTo(served());
-
-    expect(written).toContain('"type":"connected"');
-    expect(written).not.toContain(BuildNotificationType.COMPLETED);
-  });
-
-  it("hears of a restart of the dev server", () => {
-    vi.useFakeTimers({ now: 1_000 });
-    federationBuildNotifier.initialize(ENDPOINT);
-    const url = served();
+    federationBuildNotifier.broadcastBuildCompletion();
+    const loaded = served();
     federationBuildNotifier.stopEventServer();
-
-    vi.setSystemTime(9_000);
     federationBuildNotifier.initialize(ENDPOINT);
-    vi.useRealTimers();
 
-    expect(connectTo(url)).toContain(BuildNotificationType.COMPLETED);
+    expect(connect()()[0].builtAt).toBeGreaterThan(loaded);
   });
 
-  // A proxy or service worker that keeps serving an old remoteEntry.json.
-  it("tells as many outdated pages as can connect, then stops", () => {
+  // A new process knows no earlier build, so only the clock puts it ahead of a page's.
+  it("starts from the clock", () => {
+    vi.setSystemTime(Date.now() + 60_000);
     federationBuildNotifier.initialize(ENDPOINT);
-    const url = served();
-    federationBuildNotifier.broadcastBuildCompletion();
 
-    const told = Array.from({ length: 20 }, () =>
-      connectTo(url).includes(BuildNotificationType.COMPLETED),
-    );
-
-    expect(told.lastIndexOf(true)).toBe(15);
-    expect(told.filter(Boolean)).toHaveLength(16);
-  });
-
-  it("supports an endpoint with a query of its own", () => {
-    federationBuildNotifier.initialize("/events?x=1");
-
-    expect(connectTo(served("/events?x=1"))).toContain('"type":"connected"');
+    expect(served()).toBe(Date.now());
   });
 
   it("leaves remoteEntry.json alone without notifications", () => {

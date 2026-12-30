@@ -23,7 +23,6 @@ type MiddlewareFunction = (req: IncomingMessage, res: ServerResponse, next: Next
 
 const MAX_CONNECTIONS = 16;
 const RECONNECT_DELAY_MS = 5000;
-const BUILD_QUERY = '?build=';
 
 /**
  * Manages Server-Sent Events for federation hot reload in local development
@@ -34,8 +33,7 @@ class FederationBuildNotifier {
   private cleanupInterval: NodeJS.Timeout | null = null;
   private isActive = false;
   private endpoint: string | undefined;
-  private buildId = 0;
-  private readonly outdatedAnswers = new Map<string, number>();
+  private builtAt = 0;
 
   /**
    * Initializes the SSE reloader for local development
@@ -47,9 +45,7 @@ class FederationBuildNotifier {
     }
 
     this.endpoint = `/${address}`;
-    // Not a count from 0: a page from before a restart must not look up to date.
-    this.buildId = Date.now();
-    this.outdatedAnswers.clear();
+    this._raiseBuiltAt();
     this.isActive = true;
     this.startCleanup();
 
@@ -67,17 +63,11 @@ class FederationBuildNotifier {
     }
 
     return (req: IncomingMessage, res: ServerResponse, next: NextFunction) => {
-      const [url, loadedBuild] = removeBaseHref(req).split(BUILD_QUERY);
-
-      if (url !== this.endpoint) {
+      if (removeBaseHref(req) !== this.endpoint) {
         return next();
       }
 
       this._setupSSEConnection(req, res);
-
-      if (loadedBuild !== undefined && this._shouldAnswerOutdated(loadedBuild)) {
-        this._sendEvent(res, { type: BuildNotificationType.COMPLETED, timestamp: Date.now() });
-      }
     };
   }
 
@@ -88,17 +78,12 @@ class FederationBuildNotifier {
     const info = JSON.parse(remoteEntry.toString('utf-8'));
     if (!info.buildNotificationsEndpoint) return remoteEntry;
 
-    info.buildNotificationsEndpoint += `${BUILD_QUERY}${this.buildId}`;
-    return Buffer.from(JSON.stringify(info));
+    return Buffer.from(JSON.stringify({ ...info, builtAt: this.builtAt }));
   }
 
-  // Limited: a cache that keeps serving an old remoteEntry.json would have the page reload forever.
-  private _shouldAnswerOutdated(loadedBuild: string): boolean {
-    if (loadedBuild === String(this.buildId)) return false;
-
-    const answers = this.outdatedAnswers.get(loadedBuild) ?? 0;
-    this.outdatedAnswers.set(loadedBuild, answers + 1);
-    return answers < MAX_CONNECTIONS;
+  // A page only reloads for a higher number, also when two builds share a millisecond.
+  private _raiseBuiltAt(): void {
+    this.builtAt = Math.max(Date.now(), this.builtAt + 1);
   }
 
   /**
@@ -121,6 +106,7 @@ class FederationBuildNotifier {
     // Send initial connection event
     this._sendEvent(res, {
       type: 'connected',
+      builtAt: this.builtAt,
       timestamp: Date.now(),
     });
 
@@ -238,9 +224,10 @@ class FederationBuildNotifier {
    * Notifies about successful federation rebuild
    */
   public broadcastBuildCompletion(): void {
-    this.buildId++;
+    this._raiseBuiltAt();
     this._broadcastEvent({
       type: BuildNotificationType.COMPLETED,
+      builtAt: this.builtAt,
       timestamp: Date.now(),
     });
   }

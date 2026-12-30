@@ -5,7 +5,6 @@ import * as path from "node:path";
 import type { BuilderContext, BuilderOutput } from "@angular-devkit/architect";
 import { buildApplication } from "@angular/build";
 import { serveWithVite } from "@angular/build/private";
-import { BuildNotificationType } from "@softarc/native-federation/domain";
 import { AbortedError, logger } from "@softarc/native-federation/internal";
 import type { MockInstance } from "vitest";
 
@@ -357,7 +356,7 @@ it.each(
     [baseHref, "events"],
   ]),
 )(
-  "tells a page that missed a build, with base href %s and endpoint %s",
+  "states a newer build to a page that missed one, with base href %s and endpoint %s",
   async (baseHref, endpoint) => {
     const real = await vi.importActual<typeof fs>("node:fs");
     const workspaceRoot = real.mkdtempSync(path.join(os.tmpdir(), "nf-builder-"));
@@ -376,7 +375,8 @@ it.each(
       return written.join("");
     };
 
-    let answer = "";
+    let loaded = 0;
+    let stated = 0;
     vi.mocked(serveWithVite).mockImplementationOnce(async function* (...args: unknown[]) {
       const { middleware } = args[5] as { middleware: unknown[] };
       const output = path.join(workspaceRoot, "dist/app/browser");
@@ -388,12 +388,16 @@ it.each(
       // A manifest that joins two slashes.
       expect(request(middleware, `${base}//remoteEntry.json`)).toContain(endpoint);
       expect(request(middleware, `/${base}/remoteEntry.json`)).toContain(endpoint);
-      const { buildNotificationsEndpoint } = JSON.parse(
+      const { buildNotificationsEndpoint, builtAt } = JSON.parse(
         request(middleware, `${base}/remoteEntry.json`),
       );
       federationBuildNotifier.broadcastBuildCompletion();
       // As the orchestrator joins it.
-      answer = request(middleware, `${base}/${buildNotificationsEndpoint.replace(/^\//, "")}`);
+      const events = `${base}/${buildNotificationsEndpoint.replace(/^\//, "")}`;
+      const answer = request(middleware, events);
+      expect(request(middleware, `/${events}`)).toContain('"type":"connected"');
+      loaded = builtAt;
+      stated = Number(/"builtAt":(\d+)/.exec(answer)?.[1]);
       yield { success: true };
     } as unknown as typeof serveWithVite);
     fb.options.workspaceRoot = workspaceRoot;
@@ -411,6 +415,6 @@ it.each(
       real.rmSync(workspaceRoot, { recursive: true, force: true });
     }
 
-    expect(answer).toContain(BuildNotificationType.COMPLETED);
+    expect(stated).toBeGreaterThan(loaded);
   },
 );
