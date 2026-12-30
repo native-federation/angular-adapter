@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { Plugin } from 'esbuild';
 
 import { createNodeModulesEsbuildContext } from './node-modules-bundler.js';
 
@@ -38,6 +39,7 @@ describe('require() of a shared package', () => {
     external?: string[];
     platform?: 'browser' | 'node';
     optimize?: boolean;
+    plugins?: Plugin[];
   }
 
   async function bundle(
@@ -47,6 +49,7 @@ describe('require() of a shared package', () => {
       external = Object.keys(PUBLISHED),
       platform = 'browser',
       optimize = false,
+      plugins = [],
     }: Options = {}
   ): Promise<{ file: string; text: string }> {
     const fileName = path.join(root, `consumer.${extension}`);
@@ -65,7 +68,7 @@ describe('require() of a shared package', () => {
       {
         target: ['es2022'],
         sourcemap: false,
-        plugins: [],
+        plugins,
         script: {
           optimize,
           allowMangle: true,
@@ -163,6 +166,36 @@ module.exports = [lib.__esModule, lib.default, lib.named];`;
 module.exports = [lib.__esModule, lib.default(), lib.other];`;
 
       expect(await run(source, { extension })).toEqual([true, 'called', 'other']);
+    });
+
+    it('lets a custom plugin resolve the name first', async () => {
+      const plugin: Plugin = {
+        name: 'custom',
+        setup(build) {
+          build.onResolve({ filter: /^callable$/ }, () => ({ path: 'x', namespace: 'custom' }));
+          build.onLoad({ filter: /.*/, namespace: 'custom' }, () => ({
+            contents: `module.exports = () => 'custom';`,
+          }));
+        },
+      };
+      const source = `module.exports = require('callable')();`;
+
+      expect(await run(source, { extension, plugins: [plugin] })).toBe('custom');
+    });
+
+    // Without a namespace it would also match our own virtual modules, which are not on disk.
+    it.each(['callable', 'dotted.js'])('keeps %s from a custom loader of all files', async name => {
+      const plugin: Plugin = {
+        name: 'custom',
+        setup(build) {
+          build.onLoad({ filter: /.*/ }, ({ path: file }) => ({
+            contents: fs.readFileSync(file, 'utf8'),
+          }));
+        },
+      };
+      const source = `module.exports = require('${name}')();`;
+
+      expect(await run(source, { extension, plugins: [plugin] })).toBe('called');
     });
 
     it.each(['dotted.js', 'dotted.cjs'])('gives a package called %s', async name => {

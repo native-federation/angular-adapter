@@ -8,7 +8,7 @@ import { JavaScriptTransformer } from "@angular/build/private";
 import type { NormalizedContextOptions } from "../../utils/normalize-context-options.js";
 import type { SharedBundleSettings } from "./shared-bundle-settings.js";
 import { getScriptBuildOptions } from "./script-options.js";
-import { createSharedRequirePlugin } from "./shared-require-plugin.js";
+import { createSharedRequirePlugins } from "./shared-require-plugin.js";
 import { createSourcemapIgnorelistPlugin } from "./sourcemap-ignorelist-plugin.js";
 
 const LINKER_DECLARATION_PREFIX = "ɵɵngDeclare";
@@ -132,6 +132,8 @@ export async function createNodeModulesEsbuildContext(
     keyBase: JSON.stringify(outputOptions),
   };
 
+  const sharedRequire = createSharedRequirePlugins(external, platform ?? "browser");
+
   const config: esbuild.BuildOptions = {
     entryPoints: entryPoints.map((ep) => ({
       in: ep.fileName,
@@ -154,9 +156,10 @@ export async function createNodeModulesEsbuildContext(
     banner: { js: NG_SERVER_MODE_BANNER },
     plugins: [
       createAngularLinkerPlugin(jsTransformer, advancedOptimizations, jsTransformerCache),
-      createSharedRequirePlugin(external, platform ?? "browser"),
+      sharedRequire.loader,
       createSourcemapIgnorelistPlugin(),
       ...settings.plugins,
+      sharedRequire.resolver,
     ],
     define: {
       ...settings.define,
