@@ -23,6 +23,8 @@ type MiddlewareFunction = (req: IncomingMessage, res: ServerResponse, next: Next
 
 const MAX_CONNECTIONS = 16;
 const RECONNECT_DELAY_MS = 5000;
+const BUILD_QUERY = '?build=';
+const MAX_ANSWERS_PER_OUTDATED_BUILD = 3;
 
 /**
  * Manages Server-Sent Events for federation hot reload in local development
@@ -33,6 +35,8 @@ class FederationBuildNotifier {
   private cleanupInterval: NodeJS.Timeout | null = null;
   private isActive = false;
   private endpoint: string | undefined;
+  private buildId = 0;
+  private readonly outdatedAnswers = new Map<string, number>();
 
   /**
    * Initializes the SSE reloader for local development
@@ -43,6 +47,9 @@ class FederationBuildNotifier {
     }
 
     this.endpoint = endpoint;
+    // Not a count from 0: a page from before a restart must not look up to date.
+    this.buildId = Date.now();
+    this.outdatedAnswers.clear();
     this.isActive = true;
     this.startCleanup();
 
@@ -60,14 +67,38 @@ class FederationBuildNotifier {
     }
 
     return (req: IncomingMessage, res: ServerResponse, next: NextFunction) => {
-      const url = removeBaseHref(req);
+      const [url, loadedBuild] = removeBaseHref(req).split(BUILD_QUERY);
 
       if (url !== this.endpoint) {
         return next();
       }
 
       this._setupSSEConnection(req, res);
+
+      if (loadedBuild !== undefined && this._shouldAnswerOutdated(loadedBuild)) {
+        this._sendEvent(res, { type: BuildNotificationType.COMPLETED, timestamp: Date.now() });
+      }
     };
+  }
+
+  // Not written to disk: a changed asset is announced without a new remoteEntry.json.
+  public stampRemoteEntry(remoteEntry: Buffer): Buffer {
+    if (!this.isActive) return remoteEntry;
+
+    const info = JSON.parse(remoteEntry.toString('utf-8'));
+    if (!info.buildNotificationsEndpoint) return remoteEntry;
+
+    info.buildNotificationsEndpoint += `${BUILD_QUERY}${this.buildId}`;
+    return Buffer.from(JSON.stringify(info));
+  }
+
+  // Limited: a cache that keeps serving an old remoteEntry.json would have the page reload forever.
+  private _shouldAnswerOutdated(loadedBuild: string): boolean {
+    if (loadedBuild === String(this.buildId)) return false;
+
+    const answers = this.outdatedAnswers.get(loadedBuild) ?? 0;
+    this.outdatedAnswers.set(loadedBuild, answers + 1);
+    return answers < MAX_ANSWERS_PER_OUTDATED_BUILD;
   }
 
   /**
@@ -207,6 +238,7 @@ class FederationBuildNotifier {
    * Notifies about successful federation rebuild
    */
   public broadcastBuildCompletion(): void {
+    this.buildId++;
     this._broadcastEvent({
       type: BuildNotificationType.COMPLETED,
       timestamp: Date.now(),

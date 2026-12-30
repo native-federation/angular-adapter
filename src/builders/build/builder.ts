@@ -403,6 +403,7 @@ export async function* runBuilder(
     createFederationFileMiddleware(
       path.join(fb.options.workspaceRoot, devServerOutputPath),
       (req) => removeBaseHref(req, ngBuilderOptions.baseHref),
+      (remoteEntry) => federationBuildNotifier.stampRemoteEntry(remoteEntry),
     ),
   ];
 
@@ -787,13 +788,11 @@ export async function* runBuilder(
   yield ngBuildStatus;
 }
 
-function removeBaseHref(req: { url?: string }, baseHref?: string) {
-  let url = req.url ?? "";
+function removeBaseHref(req: { url?: string }, baseHref = ""): string {
+  const url = req.url ?? "";
+  const base = baseHref.replace(/\/$/, "");
 
-  if (baseHref && url.startsWith(baseHref)) {
-    url = url.slice(baseHref.length);
-  }
-  return url;
+  return url.startsWith(`${base}/`) ? url.slice(base.length) : url;
 }
 
 /**

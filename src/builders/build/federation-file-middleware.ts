@@ -16,6 +16,7 @@ export interface FederationFileResponse {
 export function createFederationFileMiddleware(
   outputPath: string,
   removeBaseHref: (req: FederationFileRequest) => string,
+  stampRemoteEntry: (remoteEntry: Buffer) => Buffer = (body) => body,
 ) {
   return (
     req: FederationFileRequest,
@@ -35,7 +36,11 @@ export function createFederationFileMiddleware(
       return;
     }
 
-    const body = fs.readFileSync(fileName);
+    const file = fs.readFileSync(fileName);
+    const body =
+      path.basename(fileName) === "remoteEntry.json"
+        ? stampRemoteEntry(file)
+        : file;
     const headers = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",

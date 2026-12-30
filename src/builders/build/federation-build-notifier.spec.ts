@@ -151,6 +151,81 @@ describe("connection limit", () => {
   });
 });
 
+describe("a page that missed a build", () => {
+  // What the page does: read the endpoint from the served remoteEntry.json, connect to it as is.
+  const served = (endpoint = ENDPOINT): string =>
+    JSON.parse(
+      federationBuildNotifier
+        .stampRemoteEntry(Buffer.from(JSON.stringify({ buildNotificationsEndpoint: endpoint })))
+        .toString(),
+    ).buildNotificationsEndpoint;
+  const connectTo = (url: string) => {
+    const client = createClient();
+    federationBuildNotifier.createEventMiddleware(() => url)(client.req, client.res, vi.fn());
+    return client.written.join("");
+  };
+
+  it("hears of a build announced between its remoteEntry.json and its stream", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+    const url = served();
+
+    federationBuildNotifier.broadcastBuildCompletion();
+
+    expect(connectTo(url)).toContain(BuildNotificationType.COMPLETED);
+    // The reloaded page is up to date, so it does not reload forever.
+    expect(connectTo(served())).not.toContain(BuildNotificationType.COMPLETED);
+  });
+
+  it("hears nothing on a first load", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+
+    const written = connectTo(served());
+
+    expect(written).toContain('"type":"connected"');
+    expect(written).not.toContain(BuildNotificationType.COMPLETED);
+  });
+
+  it("hears of a restart of the dev server", () => {
+    vi.useFakeTimers({ now: 1_000 });
+    federationBuildNotifier.initialize(ENDPOINT);
+    const url = served();
+    federationBuildNotifier.stopEventServer();
+
+    vi.setSystemTime(9_000);
+    federationBuildNotifier.initialize(ENDPOINT);
+    vi.useRealTimers();
+
+    expect(connectTo(url)).toContain(BuildNotificationType.COMPLETED);
+  });
+
+  // A proxy or service worker that keeps serving an old remoteEntry.json.
+  it("stops telling a page that stays outdated after three times", () => {
+    federationBuildNotifier.initialize(ENDPOINT);
+    const url = served();
+    federationBuildNotifier.broadcastBuildCompletion();
+
+    const told = Array.from({ length: 5 }, () =>
+      connectTo(url).includes(BuildNotificationType.COMPLETED),
+    );
+
+    expect(told).toEqual([true, true, true, false, false]);
+  });
+
+  it("supports an endpoint with a query of its own", () => {
+    federationBuildNotifier.initialize("/events?x=1");
+
+    expect(connectTo(served("/events?x=1"))).toContain('"type":"connected"');
+  });
+
+  it("leaves remoteEntry.json alone without notifications", () => {
+    const body = Buffer.from('{"name":"mfe1"}');
+
+    expect(federationBuildNotifier.stampRemoteEntry(body)).toBe(body);
+    federationBuildNotifier.initialize(ENDPOINT);
+    expect(federationBuildNotifier.stampRemoteEntry(body)).toBe(body);
+  });
+});
+
 describe("broadcasts", () => {
   it("sends the completion event to every connection", () => {
     federationBuildNotifier.initialize(ENDPOINT);

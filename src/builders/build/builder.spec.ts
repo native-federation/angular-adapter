@@ -1,6 +1,11 @@
+import type * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
 import type { BuilderContext, BuilderOutput } from "@angular-devkit/architect";
 import { buildApplication } from "@angular/build";
 import { serveWithVite } from "@angular/build/private";
+import { BuildNotificationType } from "@softarc/native-federation/domain";
 import { AbortedError, logger } from "@softarc/native-federation/internal";
 import type { MockInstance } from "vitest";
 
@@ -61,7 +66,8 @@ vi.mock("@angular/build/private", () => ({
     invalidate() {}
   },
 }));
-vi.mock("@softarc/native-federation", () => ({
+vi.mock("@softarc/native-federation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   federationBuilder: { init: async () => fb },
 }));
 vi.mock("@softarc/native-federation/internal", async (importOriginal) => ({
@@ -244,6 +250,7 @@ it("gives the dev server a context that keeps unset conditions unset", async () 
 // #224: a page that reloads for nothing also loses Angular's hot update.
 describe("telling the page about a rebuild", () => {
   const completed = vi.spyOn(federationBuildNotifier, "broadcastBuildCompletion");
+  afterAll(() => completed.mockRestore());
   type Step = () => Promise<void> | void;
 
   beforeEach(() => {
@@ -342,3 +349,58 @@ describe("telling the page about a rebuild", () => {
     expect(await serve([() => {}], true)).toEqual([1]);
   });
 });
+
+// The page takes the address from the served remoteEntry.json, relative to where it found that file.
+it.each([undefined, "/", "/mfe1/", "/mfe1"])(
+  "tells a page that missed a build, with base href %s",
+  async (baseHref) => {
+    const real = await vi.importActual<typeof fs>("node:fs");
+    const workspaceRoot = real.mkdtempSync(path.join(os.tmpdir(), "nf-builder-"));
+    const endpoint = "/events";
+    const base = (baseHref ?? "").replace(/\/$/, "");
+    const request = (middleware: unknown[], url: string) => {
+      const written: unknown[] = [];
+      const res = {
+        writeHead: () => {},
+        write: (chunk: unknown) => void written.push(chunk),
+        end: (chunk?: unknown) => void written.push(chunk),
+      };
+      const handlers = middleware as ((req: object, res: object, next: () => void) => void)[];
+      const run = (i: number): void =>
+        handlers[i]?.({ url: base + url, headers: {}, on: () => {} }, res, () => run(i + 1));
+      run(0);
+      return written.join("");
+    };
+
+    let answer = "";
+    vi.mocked(serveWithVite).mockImplementationOnce(async function* (...args: unknown[]) {
+      const { middleware } = args[5] as { middleware: unknown[] };
+      const output = path.join(workspaceRoot, "dist/app/browser");
+      real.mkdirSync(output, { recursive: true });
+      real.writeFileSync(
+        path.join(output, "remoteEntry.json"),
+        JSON.stringify({ buildNotificationsEndpoint: endpoint }),
+      );
+      const { buildNotificationsEndpoint } = JSON.parse(request(middleware, "/remoteEntry.json"));
+      federationBuildNotifier.broadcastBuildCompletion();
+      answer = request(middleware, buildNotificationsEndpoint);
+      yield { success: true };
+    } as unknown as typeof serveWithVite);
+    fb.options.workspaceRoot = workspaceRoot;
+    const options = {
+      target: "app:serve",
+      dev: true,
+      baseHref,
+      buildNotifications: { enable: true, endpoint },
+    } as Parameters<typeof runBuilder>[0];
+
+    try {
+      for await (const _ of runBuilder(options, context));
+    } finally {
+      fb.options.workspaceRoot = "/ws";
+      real.rmSync(workspaceRoot, { recursive: true, force: true });
+    }
+
+    expect(answer).toContain(BuildNotificationType.COMPLETED);
+  },
+);
