@@ -23,6 +23,9 @@ export const other = 'other';`,
   // Names that look like files, as `chart.js` does.
   'dotted.js': `export default () => 'called';`,
   'dotted.cjs': `export default () => 'called';`,
+  live: `export default () => 'called';
+export let count = 0;
+export const increase = () => { count++; };`,
   buffer: `const Buffer = { from: () => 'npm buffer' };
 export default { Buffer };
 export { Buffer };`,
@@ -166,6 +169,33 @@ module.exports = [lib.__esModule, lib.default, lib.named];`;
 module.exports = [lib.__esModule, lib.default(), lib.other];`;
 
       expect(await run(source, { extension })).toEqual([true, 'called', 'other']);
+    });
+
+    it('sees an export of an ES module change', async () => {
+      const source = `const lib = require('live');
+const before = lib.count;
+lib.increase();
+module.exports = [before, lib.count];`;
+
+      expect(await run(source, { extension })).toEqual([0, 1]);
+    });
+
+    // Node imports these itself, and adds a `module.exports` name that core's files do not have.
+    it.each([
+      ['a function', `module.exports = () => 'called';`, `require('installed')()`],
+      [
+        'an __esModule package',
+        `Object.defineProperty(exports, '__esModule', { value: true });
+exports.default = () => 'called';`,
+        `require('installed').default()`,
+      ],
+    ])('gives a CommonJS external that Node.js loads: %s', async (_, code, call) => {
+      const dir = path.join(root, 'node_modules', 'installed');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'index.js'), code);
+      const options: Options = { extension, platform: 'node', external: ['installed'] };
+
+      expect(await run(`module.exports = ${call};`, options)).toBe('called');
     });
 
     it('lets a custom plugin resolve the name first', async () => {

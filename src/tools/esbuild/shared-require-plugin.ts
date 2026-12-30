@@ -13,13 +13,22 @@ import type { Plugin } from 'esbuild';
  * exports, looks like a CommonJS package. `require(x)` is then that default, without a `default`.
  */
 function toRequireResult(namespace: Record<string, unknown>): unknown {
+  // Node.js adds this name to a CommonJS file that it imports itself.
+  if ('module.exports' in namespace) return namespace['module.exports'];
   if (namespace['__esModule'] || !('default' in namespace)) return namespace;
   const names = new Set(Object.keys(Object(namespace['default'])));
   // By name, not by value: a CommonJS package may change a property after it loaded.
   const isCommonJs = Object.keys(namespace).every(
     key => key === 'default' || names.has(key) || namespace[key] === undefined
   );
-  return isCommonJs ? namespace['default'] : Object.assign({ __esModule: true }, namespace);
+  if (isCommonJs) return namespace['default'];
+
+  const result = { __esModule: true };
+  for (const key of Object.keys(namespace)) {
+    // A getter, because an ES module can change an export after it loaded.
+    Object.defineProperty(result, key, { enumerable: true, get: () => namespace[key] });
+  }
+  return result;
 }
 
 // With `ignoreUnusedDeps` off, core puts each built-in (`fs` and `node:fs`) before the shared names.
