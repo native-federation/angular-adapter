@@ -2,9 +2,9 @@ import type { EntryPoint, NFBundleOptions } from '@softarc/native-federation';
 import { createHash } from 'crypto';
 import path from 'path';
 import fs from 'fs';
-import { createRequire } from 'module';
 import type * as TypeScript from 'typescript';
 import { logger } from '@softarc/native-federation/internal';
+import { loadWorkspaceTypeScript } from './workspace-typescript.js';
 
 export interface ContextTsConfigOptions {
   workspaceRoot: string;
@@ -92,10 +92,7 @@ function readFederationTsConfig(
   workspaceRoot: string,
   federationTsConfig: string
 ): { ownFiles: boolean; allowJs: boolean; typeRoots: string[]; types?: string[] } {
-  // The workspace's compiler, the one Angular builds with; the adapter ships none.
-  const ts: typeof TypeScript = createRequire(path.join(workspaceRoot, 'package.json'))(
-    'typescript'
-  );
+  const ts = loadWorkspaceTypeScript(workspaceRoot);
   const { config } = ts.readConfigFile(federationTsConfig, ts.sys.readFile);
   // Before parsing, which copies an inherited `files` into `config`.
   const ownFiles = Array.isArray(config?.files) && config.files.length > 0;

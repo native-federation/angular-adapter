@@ -377,6 +377,87 @@ describe('runRemoteBuilder with real builds', { timeout: 60_000 }, () => {
     expect(exposed).toContain('defineComponent');
   });
 
+  describe('with images in component styles', () => {
+    const componentWithLogo = (name: string, prelude = '') => `
+      import { Component } from '@angular/core';
+      ${prelude}
+      @Component({
+        selector: 'x-${name.toLowerCase()}',
+        template: '',
+        styleUrl: './logo.css',
+      })
+      export class ${name} {}`;
+
+    const writeLogo = (folder: string, name: string) => {
+      write(`${folder}/logo.svg`, `<svg>${name}</svg>`);
+      write(`${folder}/logo.css`, `a { background: url('./logo.svg') }`);
+    };
+
+    beforeEach(() => {
+      for (const name of ['One', 'Two']) {
+        write(`mfe/src/${name}/cmp.ts`, componentWithLogo(name));
+        writeLogo(`mfe/src/${name}`, name);
+      }
+      writeLogo('libs/ui', 'Lib');
+      write('libs/ui/index.ts', `${componentWithLogo('Lib')}\nexport const label = 'from-lib';`);
+      write(
+        'mfe/config/federation.mjs',
+        fixture['mfe/config/federation.mjs']!.replace(
+          'exposes: {',
+          `exposes: { './One': './mfe/src/One/cmp.ts', './Two': './mfe/src/Two/cmp.ts',`
+        )
+      );
+    });
+
+    const readImages = (outFileName: string) => {
+      const code = fs.readFileSync(remoteOutput(outFileName), 'utf8');
+      // The call is what makes the address absolute; its name depends on minification.
+      const names = [...code.matchAll(/\w+\(["'`][^"'`]*nf-style-assets:\/([^)"']+)/g)].map(m => m[1]!);
+      return [...new Set(names)].map(name => fs.readFileSync(remoteOutput(name), 'utf8'));
+    };
+
+    const readAllImages = () => {
+      const { exposes } = readRemoteEntry();
+      const exposed = (key: string) =>
+        exposes.find((expose: { key: string }) => expose.key === key).outFileName;
+      return [exposed('./One'), exposed('./Two'), findSharedLibrary().entries['@ws/ui']].map(
+        readImages
+      );
+    };
+
+    it.each([false, true])(
+      'gives each component its own image, next to the bundle (optimization: %s)',
+      async optimization => {
+        expect(await collect(runRemote({ optimization }))).toEqual([true]);
+
+        expect(readAllImages()).toEqual([
+          ['<svg>One</svg>'],
+          ['<svg>Two</svg>'],
+          ['<svg>Lib</svg>'],
+        ]);
+      }
+    );
+
+    // The default in a new workspace. Angular's plugin then emits TypeScript instead of JavaScript.
+    it('also with isolatedModules', async () => {
+      const tsConfig = JSON.parse(fixture['tsconfig.json']!);
+      tsConfig.compilerOptions.isolatedModules = true;
+      write('tsconfig.json', JSON.stringify(tsConfig));
+      write(
+        'mfe/src/One/cmp.ts',
+        componentWithLogo('One', 'export const id = <T>(value: T): T => value;')
+      );
+
+      expect(await collect(runRemote())).toEqual([true]);
+
+      expect(readAllImages()).toEqual([
+        ['<svg>One</svg>'],
+        ['<svg>Two</svg>'],
+        ['<svg>Lib</svg>'],
+      ]);
+    });
+  });
+
   it('fails the first build on a name the shared file does not export', async () => {
     // The typings still declare `label`, so TypeScript passes and only core can notice.
     mapBuiltLibrary(`export const renamed = 'from-built-lib';`);

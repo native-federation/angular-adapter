@@ -1,5 +1,6 @@
 import type * as esbuild from 'esbuild';
 import { createCompilerPlugin } from '@angular/build/private';
+import { resolveStyleAssetsOnLoad } from './style-assets.js';
 
 type CreateCompilerPluginParams = Parameters<typeof createCompilerPlugin>;
 
@@ -17,7 +18,8 @@ export function createAwaitableCompilerPlugin(
   const wrappedPlugin: esbuild.Plugin = {
     ...originalPlugin,
     setup(build: esbuild.PluginBuild) {
-      // Wrap the build object to intercept onDispose
+      const onLoad = resolveStyleAssetsOnLoad(build, styleOptions.workspaceRoot);
+      // Wrap the build object to intercept onDispose and onLoad
       const wrappedBuild = new Proxy(build, {
         get(target, prop) {
           if (prop === 'onDispose') {
@@ -28,6 +30,7 @@ export function createAwaitableCompilerPlugin(
               });
             };
           }
+          if (prop === 'onLoad') return onLoad;
           return target[prop as keyof esbuild.PluginBuild];
         },
       });

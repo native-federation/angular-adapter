@@ -21,6 +21,7 @@ import { createSharedMappingsPlugin } from './shared-mappings-plugin.js';
 import { createTrailingSlashPlugin } from './trailing-slash-plugin.js';
 import { getScriptBuildOptions, resolveScriptSettings } from './script-options.js';
 import { createSourcemapIgnorelistPlugin } from './sourcemap-ignorelist-plugin.js';
+import { STYLE_ASSETS_PUBLIC_PATH } from './style-assets.js';
 import { NG_SERVER_MODE_BANNER } from './node-modules-bundler.js';
 
 export async function createAngularEsbuildContext(
@@ -72,7 +73,8 @@ export async function createAngularEsbuildContext(
 
   const outputNames = {
     bundles: '[name]',
-    media: 'media/[name]',
+    // Flat like every other output. Only a hash, because a name may need escaping in a URL.
+    media: '[hash]',
   };
 
   let fileReplacements: Record<string, string> | undefined;
@@ -123,6 +125,7 @@ export async function createAngularEsbuildContext(
       // of sourcemap processing.
       sourcemapOptions.styles && !sourcemapOptions.hidden ? 'linked' : false,
     outputNames,
+    publicPath: STYLE_ASSETS_PUBLIC_PATH,
     includePaths: builderOptions.stylePreprocessorOptions?.includePaths,
     sass: builderOptions?.stylePreprocessorOptions?.sass as BundleStylesheetOptions['sass'],
     externalDependencies: bareImports,
