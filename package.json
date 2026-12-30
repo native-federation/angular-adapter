@@ -16,6 +16,7 @@
     "@angular-devkit/architect": "^0.2203.0",
     "@angular-devkit/core": "~22.3.0",
     "@angular-devkit/schematics": "~22.3.0",
+    "@chialab/cjs-to-esm": "^0.19.2",
     "@chialab/esbuild-plugin-commonjs": "^0.19.0",
     "@softarc/native-federation": "~4.14.0",
     "@softarc/native-federation-orchestrator": "^4.11.0",
