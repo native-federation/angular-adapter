@@ -5,6 +5,7 @@ import * as path from "path";
 import {
   buildApplicationInternal,
   ComponentStylesheetBundler,
+  ResultKind,
 } from "@angular/build/private";
 import type { BuilderContext } from "@angular-devkit/architect";
 
@@ -49,6 +50,28 @@ describe("createInternalAngularBuilder", () => {
       "fs",
       "@angular/core",
     ]);
+  });
+
+  // After a failed build Angular lists every asset as `added`.
+  it.each([
+    ["a changed asset", ResultKind.Incremental, "disk", ["logo.svg"], 1],
+    ["an asset listed as added", ResultKind.Incremental, "disk", [], 0],
+    ["a changed bundle", ResultKind.Incremental, "memory", ["logo.svg"], 0],
+    ["a full build", ResultKind.Full, "disk", ["logo.svg"], 0],
+  ])("reports only changed assets: %s", async (_, kind, origin, modified, times) => {
+    const result = { kind, files: [{ path: "logo.svg", origin }], added: ["logo.svg"], modified };
+    vi.mocked(buildApplicationInternal).mockImplementationOnce(async function* () {
+      yield result as never;
+    });
+    const onAssetChange = vi.fn();
+
+    const results = createInternalAngularBuilder([], { onAssetChange })(
+      {} as Options,
+      {} as BuilderContext,
+    );
+
+    expect(await Array.fromAsync(results)).toEqual([result]);
+    expect(onAssetChange).toHaveBeenCalledTimes(times);
   });
 
   // #129: serveWithVite reads the build target's options itself, so the builder's define

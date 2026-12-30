@@ -217,6 +217,30 @@ describe('copyChangedAssets', () => {
     expect(output('favicon.ico')).toBe('projects/mfe/src/favicon.ico');
   });
 
+  it('reports each file it copies or removes, also when the copy then fails', async () => {
+    const entries = normalize(publicFiles);
+    const copied = await copyAllAssets(entries, out, ws);
+    const onChange = vi.fn();
+    const robots = 'projects/mfe/public/robots.txt';
+    const run = (changed: string[]) =>
+      copyChangedAssets(entries, out, ws, changed, copied, onChange);
+
+    await run([]);
+    expect(onChange).not.toHaveBeenCalled();
+
+    await run([robots]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    fs.chmodSync(source(robots), 0o000);
+    await expect(run([robots])).rejects.toThrow();
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    fs.rmSync(source('projects/mfe/public/nested'), { recursive: true });
+    fs.rmSync(source(robots));
+    await run([]);
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
   it('copies a changed file matched by a literal glob', async () => {
     const entries = normalize(patterns);
     const copied = await copyAllAssets(entries, out, ws);

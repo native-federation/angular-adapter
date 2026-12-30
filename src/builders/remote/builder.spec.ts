@@ -61,7 +61,7 @@ vi.mock('@softarc/native-federation', () => ({
 }));
 vi.mock('@softarc/native-federation/internal', async importOriginal => ({
   ...(await importOriginal<object>()),
-  logger: { info() {}, warn() {}, verbose() {}, error: vi.fn(), measure() {} },
+  logger: { info: vi.fn(), warn() {}, verbose() {}, error: vi.fn(), measure() {} },
   setLogLevel: () => {},
   syncNfFileWatcher: () => {},
   linkedSharedDirs: () => [],
@@ -83,10 +83,13 @@ vi.mock('./change-watcher.js', async importOriginal => {
     },
   };
 });
+// Core has the adapter build a bundle through this.
+const hooks = vi.hoisted(() => ({ built: () => {} }));
 const adapterOptions = vi.hoisted(() => [] as unknown[]);
 vi.mock('../../tools/esbuild/angular-esbuild-adapter.js', () => ({
-  createAngularBuildAdapter: async (options: unknown) => {
-    adapterOptions.push(options);
+  createAngularBuildAdapter: async (...args: unknown[]) => {
+    hooks.built = (args[3] as (() => void) | undefined) ?? (() => {});
+    adapterOptions.push(args[0]);
     return {};
   },
 }));
@@ -327,6 +330,50 @@ describe('runRemoteBuilder watch loop', () => {
       rebuild.mock.invocationCallOrder[0]!
     );
     await builder.return?.();
+  });
+
+  // #224: tools parse this line to reload the page.
+  describe('what it says after a rebuild', () => {
+    const said = () => vi.mocked(logger.info).mock.calls.map(([message]) => message);
+
+    async function startAndSave(...rebuilds: (() => void)[]): Promise<BuilderOutput[]> {
+      const builder = startWatch();
+      const outputs = [(await builder.next()).value];
+      vi.mocked(logger.info).mockClear();
+      for (const prepare of rebuilds) {
+        prepare();
+        save('/ws/a.ts');
+        fireDebounce();
+        outputs.push((await builder.next()).value);
+      }
+      await builder.return?.();
+      return outputs;
+    }
+
+    it('"No changes." when nothing was built or copied, still with a result', async () => {
+      expect(await startAndSave(() => {})).toEqual([{ success: true }, { success: true }]);
+      expect(said()).toEqual(['No changes.']);
+    });
+
+    it('"Done!" once for a rebuilt bundle', async () => {
+      await startAndSave(
+        () => void rebuild.mockImplementationOnce(async () => hooks.built()),
+        () => {}
+      );
+      expect(said()).toEqual(['Done!', 'No changes.']);
+    });
+
+    it('"Done!" after a copy that failed halfway', async () => {
+      const failsHalfway: typeof copyChangedAssets = async (...args) => {
+        args[5]?.();
+        throw new Error('EACCES');
+      };
+      await startAndSave(
+        () => void vi.mocked(copyChangedAssets).mockImplementationOnce(failsHalfway),
+        () => {}
+      );
+      expect(said()).toEqual(['Done!']);
+    });
   });
 
   it('does not rebuild for its own output and cache writes', async () => {

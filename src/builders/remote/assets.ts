@@ -204,7 +204,8 @@ export async function copyChangedAssets(
   outputDir: string,
   workspaceRoot: string,
   changedFiles: Iterable<string>,
-  copied: CopiedAssets
+  copied: CopiedAssets,
+  onChange?: () => void
 ): Promise<void> {
   // Also for absolute paths: on Windows core reports C:/ws/a.json, while sources use backslashes.
   const changed = new Set(Array.from(changedFiles, file => path.resolve(workspaceRoot, file)));
@@ -219,12 +220,14 @@ export async function copyChangedAssets(
   // Before copying: on a case-insensitive disk, Logo.svg and its rename logo.svg are one file.
   for (const destination of copied.keys()) {
     if (resolved.has(destination)) continue;
+    onChange?.();
     fs.rmSync(path.join(outputDir, destination), { force: true });
     copied.delete(destination);
   }
 
   for (const [destination, source] of resolved) {
     if (copied.get(destination) === source && !changed.has(source)) continue;
+    onChange?.();
 
     const dest = path.join(outputDir, destination);
     const isOurs = copied.has(destination) || !fs.existsSync(dest);

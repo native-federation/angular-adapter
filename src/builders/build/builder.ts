@@ -219,6 +219,12 @@ export async function* runBuilder(
     context.target!.project,
   );
 
+  // Whether the page is behind (#224). An aborted or failed rebuild leaves it set for the next one.
+  let outputChanged = false;
+  const markOutputChanged = (): void => {
+    outputChanged = true;
+  };
+
   const sourceFileCache = new SourceFileCache(compilerCacheDir);
   const adapter = await createAngularBuildAdapter(
     {
@@ -235,6 +241,7 @@ export async function* runBuilder(
       tsConfig: federationTsConfig,
       cacheDir: compilerCacheDir,
     },
+    markOutputChanged,
   );
 
   if (!ngBuilderOptions.outputPath) {
@@ -507,6 +514,7 @@ export async function* runBuilder(
     await adapter.disposeFederationContexts();
   }
 
+  outputChanged = false;
   syncFederationWatcher();
 
   if (i18n && localeFilter) {
@@ -542,6 +550,11 @@ export async function* runBuilder(
           instrumentForCoverage: nfBuilderOptions.instrumentForCoverage,
           define: nfBuilderOptions.define,
           externalsPlugin: useExternalsPlugin,
+          // Angular reloads the app's own page for these; only a host needs to hear it from us.
+          onAssetChange:
+            Object.keys(fb.config.exposes).length > 0
+              ? markOutputChanged
+              : undefined,
         }),
         context,
         nfBuilderOptions.skipHtmlTransform
@@ -565,6 +578,13 @@ export async function* runBuilder(
           indexHtmlTransformer: transformIndexHtml(nfBuilderOptions),
         },
       );
+
+  const announceChangedOutput = (): void => {
+    if (isLocalDevelopment && outputChanged) {
+      federationBuildNotifier.broadcastBuildCompletion();
+    }
+    outputChanged = false;
+  };
 
   const rebuildQueue = new RebuildQueue();
 
@@ -634,6 +654,8 @@ export async function* runBuilder(
           context.workspaceRoot,
           translationOptions,
         );
+        // Nothing reports a changed translation file.
+        outputChanged = true;
       }
 
       if (signal?.aborted) {
@@ -642,9 +664,7 @@ export async function* runBuilder(
 
       logger.info("Done!");
 
-      if (isLocalDevelopment) {
-        federationBuildNotifier.broadcastBuildCompletion();
-      }
+      announceChangedOutput();
 
       return { success: true };
     } catch (error) {
@@ -739,6 +759,8 @@ export async function* runBuilder(
       }
 
       if (federationCoversThisOutput) {
+        // This output may bring a changed asset.
+        announceChangedOutput();
         yield ngBuildStatus;
         continue;
       }

@@ -78,6 +78,11 @@ export async function* runRemoteBuilder(
   const cacheRoot = resolveCachePath(context.workspaceRoot, nfBuilderOptions.cachePath);
   const compilerCacheDir = resolveCompilerCacheDir(cacheRoot, context.target!.project);
 
+  let outputChanged = false;
+  const markOutputChanged = (): void => {
+    outputChanged = true;
+  };
+
   const sourceFileCache = new SourceFileCache(compilerCacheDir);
   const adapter = await createAngularBuildAdapter(
     {
@@ -93,7 +98,8 @@ export async function* runRemoteBuilder(
       sourceFileCache,
       tsConfig: federationTsConfig,
       cacheDir: compilerCacheDir,
-    }
+    },
+    markOutputChanged
   );
 
   const start = process.hrtime();
@@ -185,6 +191,7 @@ export async function* runRemoteBuilder(
       absoluteBrowserOutput,
       context.workspaceRoot
     );
+    outputChanged = false;
     syncFederationWatcher();
 
     yield { success: true };
@@ -214,7 +221,8 @@ export async function* runRemoteBuilder(
           absoluteBrowserOutput,
           context.workspaceRoot,
           changedFiles,
-          copiedAssets
+          copiedAssets,
+          markOutputChanged
         );
 
         syncFederationWatcher();
@@ -226,7 +234,8 @@ export async function* runRemoteBuilder(
         // After the abort check: a re-save during the build aborted it, so its path stays (#239).
         for (const p of changedFiles) changeWatcher.pendingPaths.delete(p);
 
-        logger.info('Done!');
+        logger.info(outputChanged ? 'Done!' : 'No changes.');
+        outputChanged = false;
 
         return { success: true };
       } catch (error) {

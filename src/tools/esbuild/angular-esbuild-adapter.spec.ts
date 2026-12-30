@@ -178,6 +178,29 @@ describe('createAngularBuildAdapter', () => {
   });
 
   // core#193: without `entry`, core matched `chunk-<hash>.js` to an exposed `./chunk`.
+  it('says when it built a bundle, not when the build failed', async () => {
+    const ctx = makeCtx();
+    vi.mocked(createAngularEsbuildContext).mockResolvedValue({
+      ctx: ctx as never,
+      pluginDisposed: Promise.resolve(),
+    });
+    const onBundleBuilt = vi.fn();
+    const adapter = await createAngularBuildAdapter(
+      ngBuilderOptions,
+      context,
+      compileContext,
+      onBundleBuilt
+    );
+    await adapter.setup('mapping', mapping);
+
+    ctx.rebuild.mockRejectedValueOnce(new Error('x'));
+    await expect(adapter.build('mapping')).rejects.toThrow('x');
+    expect(onBundleBuilt).not.toHaveBeenCalled();
+
+    await adapter.build('mapping');
+    expect(onBundleBuilt).toHaveBeenCalledOnce();
+  });
+
   it('reports what classifyOutputs makes of each output', async () => {
     const entryPoints = [{ fileName: 'src/chunk.ts', outName: 'chunk.js' }];
     vi.mocked(normalizeContextOptions).mockReturnValue(normalizedWith({ entryPoints }) as never);

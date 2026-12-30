@@ -64,7 +64,8 @@ export interface AngularBuildAdapter extends NFBuildAdapter {
 export async function createAngularBuildAdapter(
   ngBuilderOptions: ApplicationBuilderOptions & NfInternalOptions,
   context: BuilderContext,
-  compileContext: AngularAdapterCompileContext
+  compileContext: AngularAdapterCompileContext,
+  onBundleBuilt?: () => void
 ): Promise<AngularBuildAdapter> {
   // Core reads sharedCacheKey before setup(), so the shared settings are resolved up front.
   const sharedBundleSettings = await resolveSharedBundleSettings(ngBuilderOptions, context);
@@ -150,6 +151,7 @@ export async function createAngularBuildAdapter(
         compileContext.sourceFileCache.invalidate(new Set(opts.modifiedFiles));
       }
       const result = await bundleContext.ctx.rebuild();
+      onBundleBuilt?.();
       // The contexts share one SourceFileCache, whose referencedFiles each Angular build
       // overwrites: read it before the next bundle builds.
       const referencedFiles =
